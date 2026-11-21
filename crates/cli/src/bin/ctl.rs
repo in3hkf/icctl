@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use all_model::commands::read_transceiver_id;
-use ci_v::drivers::usb::UsbPort;
 use ci_v::radio::Radio;
+use drivers::usb::UsbPort;
 use ic_705::Ic705;
 use ic_705::commands::read_memory;
 

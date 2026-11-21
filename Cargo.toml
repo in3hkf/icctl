@@ -15,7 +15,8 @@ members = [
     "crates/ci-v-link",
     "crates/all-model",
     "crates/ic-705",
-    "crates/cli"
+    "crates/cli",
+    "crates/drivers"
 ]
 resolver = "3"
 

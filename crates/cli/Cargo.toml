@@ -17,6 +17,7 @@ ctrlc = { version = "3", optional = true }
 all-model = { version = "0.1", path = "../all-model" }
 ci-v = { version = "0.1", path = "../ci-v" }
 ci-v-link = { version = "0.1", path = "../ci-v-link" }
+drivers = { version = "0.1", path = "../drivers" }
 ic-705 = { version = "0.1", path = "../ic-705" }
 
 [[bin]]

@@ -1,0 +1,13 @@
+[package]
+name = "drivers"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+description.workspace = true
+license-file.workspace = true
+
+[dependencies]
+serialport = "4.10.1"
+thiserror = { version = "2.0.21", default-features = false }
+ci-v-link = { version = "0.1", path = "../ci-v-link" }
