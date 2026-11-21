@@ -19,6 +19,7 @@ ci-v = { version = "0.1", path = "../ci-v" }
 ci-v-link = { version = "0.1", path = "../ci-v-link" }
 drivers = { version = "0.1", path = "../drivers" }
 ic-705 = { version = "0.1", path = "../ic-705" }
+anyhow = "1.0.104"
 
 [[bin]]
 name = "simple"

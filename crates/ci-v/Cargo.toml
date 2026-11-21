@@ -9,7 +9,6 @@ description.workspace = true
 license-file.workspace = true
 
 [dependencies]
-serialport = "4.10.1"
 thiserror = { version = "2.0.21", default-features = false }
 ctrlc = { version = "3", optional = true }
 ci-v-link = { version = "0.1", path = "../ci-v-link" }
