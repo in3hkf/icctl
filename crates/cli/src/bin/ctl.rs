@@ -21,9 +21,7 @@ pub fn main() -> anyhow::Result<()> {
 
     println!("Response: {res}");
 
-    let cmd = read_memory().group(1)?.channel(11)?;
-
-    let res = ic705.exec(cmd)?;
+    let res = ic705.exec(read_memory().group(1)?.channel(11)?)?;
 
     println!("Response: {res:?}");
 

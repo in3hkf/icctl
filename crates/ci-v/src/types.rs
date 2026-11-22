@@ -1,5 +1,5 @@
 use core::fmt::Display;
-use std::fmt::UpperHex;
+use std::{fmt::UpperHex, ops::Deref};
 
 use thiserror::Error;
 
@@ -77,5 +77,24 @@ impl TransceiverId {
 impl UpperHex for TransceiverId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:X}", self.0)
+    }
+}
+
+/// Bytes è una sequenza di byte.
+#[derive(Debug, Clone)]
+pub struct Bytes(Vec<u8>);
+
+impl FromIterator<u8> for Bytes {
+    fn from_iter<I: IntoIterator<Item = u8>>(iter: I) -> Self {
+        Bytes(iter.into_iter().collect())
+    }
+}
+
+impl Deref for Bytes {
+    type Target = [u8];
+
+    /// Accesso in sola lettura ai byte codificati.
+    fn deref(&self) -> &[u8] {
+        &self.0
     }
 }

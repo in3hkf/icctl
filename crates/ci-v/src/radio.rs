@@ -218,7 +218,7 @@ impl<M: Model, D: Driver> Radio<M, D> {
             };
         }
 
-        // controller -> radio (eco della nostra request o di un altro controller)
+        // controller -> radio (eco della nostra request)
         if payload.starts_with(&[radio, ctrl]) {
             return CheckResult::IsRequest(0, len);
         }

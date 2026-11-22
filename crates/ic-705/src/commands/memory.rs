@@ -1,6 +1,9 @@
 use std::convert::Infallible;
 
-use ci_v::command::{self, Bytes, Command, Response};
+use ci_v::{
+    command::{self, Command, Response},
+    types::Bytes,
+};
 use thiserror::Error;
 
 use crate::{

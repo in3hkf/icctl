@@ -1,6 +1,4 @@
-use core::ops::Deref;
-
-use crate::radio::Model;
+use crate::{radio::Model, types::Bytes};
 
 pub const NG: u8 = 0xFA;
 pub const OK: u8 = 0xFB;
@@ -44,14 +42,10 @@ pub trait Command<M: Model>: Sized + std::fmt::Debug {
 
     /// encode esegue la codifica del comando come sequenza di byte utile al invio,
     /// come richiesta alla radio, al driver.
+    /// Tale sequenza di bytes codifica un comando CI-V che contiene Cn ed,
+    /// eventualmente, Sc e Data nei comandi che fanno uso di tali valori.
     fn encode(&mut self) -> Bytes;
 }
-
-/// Sequenza di bytes che codifica un comando CI-V:
-/// Tale sequenza contiene Cn ed, eventualmente, Sc e Data nei comandi che fanno
-/// uso di tali valori.
-#[derive(Debug, Clone)]
-pub struct Bytes(Vec<u8>);
 
 /// Si crea una versione codificata di un comando con [`Encoder::with_cn`], che
 /// richiede il comando `Cn`, e poi si concatenano nell'ordine corretto i campi
@@ -116,7 +110,7 @@ impl WithCn {
 
     /// Termina la codifica di un comando composto dal solo `Cn`.
     pub fn encode(self) -> Bytes {
-        Bytes(self.0)
+        Bytes::from_iter(self.0)
     }
 }
 
@@ -129,7 +123,7 @@ impl WithSc {
 
     /// Termina la codifica di un comando composto da `Cn + Sc`.
     pub fn encode(self) -> Bytes {
-        Bytes(self.0)
+        Bytes::from_iter(self.0)
     }
 }
 
@@ -145,15 +139,6 @@ impl WithData {
 
     /// Termina la codifica di un comando completo `Cn + Sc? + Data`.
     pub fn encode(self) -> Bytes {
-        Bytes(self.0)
-    }
-}
-
-impl Deref for Bytes {
-    type Target = [u8];
-
-    /// Accesso in sola lettura ai byte codificati.
-    fn deref(&self) -> &[u8] {
-        &self.0
+        Bytes::from_iter(self.0)
     }
 }
