@@ -1,7 +1,8 @@
 use std::{
-    collections::HashMap,
-    sync::mpsc::{Sender, channel},
+    collections::{HashMap, VecDeque},
+    sync::mpsc::{RecvTimeoutError, Sender, channel},
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use ci_v_link::driver::{self, Driver};
@@ -34,16 +35,10 @@ pub struct Request {
 }
 
 #[derive(Debug, Clone)]
-pub enum Event {
-    Frequency(Bytes),
-    Mode(Bytes),
-}
-
-#[derive(Debug, Clone)]
 pub struct Subscriber {
     cn: u8,
     sc: &'static [u8],
-    sub: Sender<Event>,
+    sub: Sender<Bytes>,
 }
 
 #[derive(Debug, Clone)]
@@ -52,9 +47,14 @@ pub(crate) enum Control {
     Subscribe(Subscriber),
 }
 
+pub(crate) enum ControllerExitState {
+    FactoryError(String),
+    ControlChClosed,
+}
+
 pub(crate) struct Controller {
     sender: Sender<Control>,
-    handle: JoinHandle<()>,
+    handle: JoinHandle<ControllerExitState>,
 }
 
 pub(crate) fn controller<D, F>(factory: F) -> Controller
@@ -65,9 +65,43 @@ where
     let (tx, rx) = channel();
 
     let handle = thread::spawn(move || {
-        let mut driver = factory();
-        let mut requests: Vec<Request>;
-        let mut subscribers: HashMap<Key, Vec<Subscriber>>;
+        let mut driver = match factory() {
+            Ok(d) => d,
+            Err(e) => {
+                return ControllerExitState::FactoryError(format!("{e}"));
+            }
+        };
+        let mut requests: VecDeque<Request> = VecDeque::new();
+        let mut subscribers: HashMap<Key, Vec<Subscriber>> = HashMap::new();
+
+        loop {
+            // Ricevo i nuovi Control
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(control) => match control {
+                    Control::Require(request) => {
+                        requests.push_back(request);
+                    }
+                    Control::Subscribe(subscriber) => {
+                        subscribers
+                            .entry(Key::from(&subscriber))
+                            .or_default()
+                            .push(subscriber);
+                    }
+                },
+                Err(e) => match e {
+                    RecvTimeoutError::Timeout => (),
+                    RecvTimeoutError::Disconnected => {
+                        eprintln!("Controller control channel closed!");
+                        return ControllerExitState::ControlChClosed;
+                    }
+                },
+            }
+            // Ricevo dal driver
+            match driver.receive_frame() {
+                Ok(_) => todo!(),
+                Err(_) => todo!(),
+            }
+        }
     });
 
     Controller { sender: tx, handle }
