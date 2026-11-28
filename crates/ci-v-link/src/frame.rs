@@ -1,7 +1,7 @@
 use thiserror::Error;
 
-const PREAMBLE_CODE: u8 = 0xFE;
-const EOM_CODE: u8 = 0xFD;
+pub const PREAMBLE_CODE: u8 = 0xFE;
+pub const EOM_CODE: u8 = 0xFD;
 
 /// Frame è la PDU del livello Data Link la cui rappresentazione nel protocollo
 /// CI-V è la seguente:

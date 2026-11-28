@@ -5,11 +5,13 @@ use std::{
 
 use ci_v_link::{
     driver::Driver,
-    frame::{CodecError, Decoder, Encoder, Frame as FrameTrait, State},
+    frame::{CodecError, Encoder, Frame as FrameTrait},
 };
 use serialport::SerialPort;
 use std::{boxed::Box, string::String, vec::Vec};
 use thiserror::Error;
+
+use crate::{FrameDecodeError, decode_frame};
 
 const EOM_CODE: u8 = 0xFD;
 
@@ -23,6 +25,8 @@ pub enum Error {
     Eof,
     #[error("Codec error: {0}")]
     Codec(#[from] CodecError),
+    #[error("Frame Decoder Error: {0}")]
+    FrameDecoder(#[from] FrameDecodeError),
 }
 
 /// Frame è la PDU del livello Data Link la cui rappresentazione nel protocollo
@@ -64,9 +68,8 @@ impl ci_v_link::frame::Frame for Frame {
 
 #[derive(Debug)]
 pub struct UsbPort {
-    endpoint: String,
-    decoder: Decoder,
     reader: BufReader<Box<dyn SerialPort>>,
+    rx_buffer: Vec<u8>,
 }
 
 impl UsbPort {
@@ -80,36 +83,34 @@ impl Driver for UsbPort {
     type Frame = Frame;
 
     fn receive_frame(&mut self) -> Result<Self::Frame, Self::Error> {
-        let mut payload = vec![0u8; Self::BUFSIZE];
-        let mut rx_buffer = vec![0u8; Self::BUFSIZE];
+        // Se `rx_buffer` ha `EOM_CODE` come ultimo byte, allora contiene già
+        // un frame completo ed usato. Possiamo partire con la ricezione di un
+        // nuovo frame e quindi ripuliamo il buffer in ricezione.
+        if self.rx_buffer.last() == Some(&EOM_CODE) {
+            self.rx_buffer.clear();
+        }
 
-        loop {
-            match self.reader.read_until(EOM_CODE, &mut rx_buffer) {
-                Ok(n) => {
-                    // se read_until ritorna 0 significa che driver è arrivato ad EoF.
-                    if n == 0 {
-                        return Err(Error::Eof);
-                    }
-
-                    for b in rx_buffer.iter() {
-                        if let State::Complete(n) =
-                            self.decoder.decode(*b, payload.as_mut_slice())?
-                        {
-                            return Ok(Frame::with_payload(&payload[..n]));
-                        }
-                    }
+        match self.reader.read_until(EOM_CODE, &mut self.rx_buffer) {
+            Ok(n) => {
+                // se read_until ritorna 0 significa che driver è arrivato ad EoF.
+                if n == 0 {
+                    return Err(Error::Eof);
                 }
-                Err(e) => match e.kind() {
-                    std::io::ErrorKind::TimedOut => {
-                        eprintln!("Timeout");
-                        continue;
-                    }
-                    err @ _ => {
-                        eprintln!("I/O Error: {err}");
-                        return Err(Error::from(e));
-                    }
-                },
+
+                let payload = decode_frame(&self.rx_buffer)?;
+                let n = payload.len();
+                return Ok(Frame::with_payload(&payload[..n]));
             }
+            Err(e) => match e.kind() {
+                std::io::ErrorKind::TimedOut => {
+                    eprintln!("Timeout");
+                    return Err(Error::from(e));
+                }
+                err @ _ => {
+                    eprintln!("I/O Error: {err}");
+                    return Err(Error::from(e));
+                }
+            },
         }
     }
 
@@ -130,9 +131,8 @@ impl UsbPort {
         let port = serialport::new(&endpoint, 115200).open()?;
         println!("Port: {:?}", port.name());
         Ok(UsbPort {
-            endpoint,
-            decoder: Decoder::default(),
             reader: BufReader::new(port),
+            rx_buffer: vec![0u8; Self::BUFSIZE],
         })
     }
 }
