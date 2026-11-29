@@ -1,10 +1,10 @@
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, ErrorKind, Write},
     println,
 };
 
 use ci_v_link::{
-    driver::Driver,
+    driver::{Driver, DriverError},
     frame::{CodecError, Encoder, Frame as FrameTrait},
 };
 use serialport::SerialPort;
@@ -27,6 +27,27 @@ pub enum Error {
     Codec(#[from] CodecError),
     #[error("Frame Decoder Error: {0}")]
     FrameDecoder(#[from] FrameDecodeError),
+}
+
+impl DriverError for Error {
+    fn is_recoverable(&self) -> bool {
+        match self {
+            Self::Eof => false,
+            Self::Io(e) if e.kind() == ErrorKind::TimedOut => true,
+            Self::SerialPort(e) => {
+                if let serialport::ErrorKind::Io(eio) = e.kind() {
+                    if eio == ErrorKind::TimedOut {
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Frame è la PDU del livello Data Link la cui rappresentazione nel protocollo
@@ -97,9 +118,7 @@ impl Driver for UsbPort {
                     return Err(Error::Eof);
                 }
 
-                let payload = decode_frame(&self.rx_buffer)?;
-                let n = payload.len();
-                return Ok(Frame::with_payload(&payload[..n]));
+                return Ok(Frame::with_payload(decode_frame(&self.rx_buffer)?));
             }
             Err(e) => match e.kind() {
                 std::io::ErrorKind::TimedOut => {

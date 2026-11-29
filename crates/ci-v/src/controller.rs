@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use ci_v_link::driver::{self, Driver};
+use ci_v_link::driver::{Driver, DriverError};
 
 use crate::types::Bytes;
 
@@ -50,6 +50,7 @@ pub(crate) enum Control {
 pub(crate) enum ControllerExitState {
     FactoryError(String),
     ControlChClosed,
+    DriverError(String),
 }
 
 pub(crate) struct Controller {
@@ -99,7 +100,11 @@ where
             // Ricevo dal driver
             match driver.receive_frame() {
                 Ok(_) => todo!(),
-                Err(_) => todo!(),
+                Err(e) if e.is_recoverable() => continue,
+                Err(e) => {
+                    eprintln!("Receiving from radio reports an uncoverable error: {e}.");
+                    return ControllerExitState::DriverError(format!("{e}"));
+                }
             }
         }
     });
