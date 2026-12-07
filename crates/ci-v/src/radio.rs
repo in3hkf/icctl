@@ -1,8 +1,7 @@
-use ci_v_link::{driver::Driver, frame::Frame};
+use ci_v_link::{Address, driver::Driver, frame::Frame};
 use thiserror::Error;
 
 use crate::{
-    Address,
     command::{Command, EVENT_FREQ, EVENT_MODE, NG, OK, Response},
     radio::CheckResult::Unknown,
     types::TransceiverId,

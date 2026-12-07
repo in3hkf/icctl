@@ -1,4 +1,4 @@
-use crate::frame::Frame;
+use crate::{Address, frame::Frame};
 
 /// DriverError impone al tipo che implementa l'errore del driver di permettere
 /// la classificazione della tipologia di errore occorso. L'intendo è quello di
@@ -8,6 +8,10 @@ pub trait DriverError: core::error::Error {
     /// `true` se si può riprovare (timeout, frame corrotto),
     /// `false` se il driver non può più proseguire.
     fn is_recoverable(&self) -> bool;
+}
+
+pub enum Error {
+    
 }
 
 /// Driver rappresenta lo strato fisico della connessione tra controller e
@@ -23,4 +27,11 @@ pub trait Driver: core::fmt::Debug {
 
     /// send_frame invia sul link il Frame fornito come argomento.
     fn send_frame(&mut self, frame: &Self::Frame) -> Result<usize, Self::Error>;
+}
+
+pub trait Connector {
+    type Driver: Driver;
+
+    fn connect(&self) -> Result<Self::Driver, Error>;
+    fn radio(&self) -> Address;
 }

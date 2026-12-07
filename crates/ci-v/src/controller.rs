@@ -5,7 +5,11 @@ use std::{
     time::Duration,
 };
 
-use ci_v_link::driver::{Driver, DriverError};
+use ci_v_link::{
+    Address,
+    driver::{Driver, DriverError},
+    frame::Frame,
+};
 
 use crate::types::Bytes;
 
@@ -13,6 +17,12 @@ use crate::types::Bytes;
 pub(crate) struct Key {
     pub cn: u8,
     pub sc: &'static [u8],
+}
+
+impl Key {
+    pub(crate) fn search<F: Frame>(&self, in_frame: F) -> bool {
+        false
+    }
 }
 
 impl From<&Request> for Key {
@@ -54,6 +64,7 @@ pub(crate) enum ControllerExitState {
 }
 
 pub(crate) struct Controller {
+    controller_address: Option<Address>,
     sender: Sender<Control>,
     handle: JoinHandle<ControllerExitState>,
 }
@@ -109,5 +120,9 @@ where
         }
     });
 
-    Controller { sender: tx, handle }
+    Controller {
+        sender: tx,
+        handle,
+        controller_address: None,
+    }
 }

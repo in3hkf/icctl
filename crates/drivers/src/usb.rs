@@ -4,6 +4,7 @@ use std::{
 };
 
 use ci_v_link::{
+    EOM_CODE,
     driver::{Driver, DriverError},
     frame::{CodecError, Encoder, Frame as FrameTrait},
 };
@@ -12,8 +13,6 @@ use std::{boxed::Box, string::String, vec::Vec};
 use thiserror::Error;
 
 use crate::{FrameDecodeError, decode_frame};
-
-const EOM_CODE: u8 = 0xFD;
 
 #[derive(Error, Debug)]
 pub enum Error {
