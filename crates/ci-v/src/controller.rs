@@ -7,7 +7,7 @@ use std::{
 
 use ci_v_link::{
     Address,
-    driver::{Driver, DriverError},
+    driver::{Connector, Driver, DriverError, ErrorKind},
     frame::Frame,
 };
 
@@ -64,20 +64,29 @@ pub(crate) enum ControllerExitState {
 }
 
 pub(crate) struct Controller {
-    controller_address: Option<Address>,
+    address: Option<Address>,
     sender: Sender<Control>,
     handle: JoinHandle<ControllerExitState>,
 }
 
-pub(crate) fn controller<D, F>(factory: F) -> Controller
+impl Controller {
+    pub(crate) fn get_address(&self) -> u8 {
+        match self.address {
+            Some(ref addr) => addr.get(),
+            None => 0xE0,
+        }
+    }
+}
+
+pub(crate) fn controller<D, C>(connector: C) -> Controller
 where
     D: Driver,
-    F: FnOnce() -> Result<D, D::Error> + Send + 'static,
+    C: Connector<Driver = D> + Send + 'static,
 {
     let (tx, rx) = channel();
 
     let handle = thread::spawn(move || {
-        let mut driver = match factory() {
+        let mut driver = match connector.connect() {
             Ok(d) => d,
             Err(e) => {
                 return ControllerExitState::FactoryError(format!("{e}"));
@@ -111,7 +120,7 @@ where
             // Ricevo dal driver
             match driver.receive_frame() {
                 Ok(_) => todo!(),
-                Err(e) if e.is_recoverable() => continue,
+                Err(e) if e.kind() != ErrorKind::Disconnected => continue,
                 Err(e) => {
                     eprintln!("Receiving from radio reports an uncoverable error: {e}.");
                     return ControllerExitState::DriverError(format!("{e}"));
@@ -123,6 +132,6 @@ where
     Controller {
         sender: tx,
         handle,
-        controller_address: None,
+        address: None,
     }
 }

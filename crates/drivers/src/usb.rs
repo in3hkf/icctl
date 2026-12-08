@@ -1,11 +1,11 @@
 use std::{
-    io::{BufRead, BufReader, ErrorKind, Write},
+    io::{self, BufRead, BufReader, Write},
     println,
 };
 
 use ci_v_link::{
     EOM_CODE,
-    driver::{Driver, DriverError},
+    driver::{Driver, DriverError, ErrorKind},
     frame::{CodecError, Encoder, Frame as FrameTrait},
 };
 use serialport::SerialPort;
@@ -29,22 +29,22 @@ pub enum Error {
 }
 
 impl DriverError for Error {
-    fn is_recoverable(&self) -> bool {
+    fn kind(&self) -> ErrorKind {
         match self {
-            Self::Eof => false,
-            Self::Io(e) if e.kind() == ErrorKind::TimedOut => true,
+            Self::Eof => ErrorKind::Disconnected,
+            Self::Io(e) if e.kind() == io::ErrorKind::TimedOut => ErrorKind::Timeout,
             Self::SerialPort(e) => {
                 if let serialport::ErrorKind::Io(eio) = e.kind() {
-                    if eio == ErrorKind::TimedOut {
-                        true
+                    if eio == io::ErrorKind::TimedOut {
+                        ErrorKind::Timeout
                     } else {
-                        false
+                        ErrorKind::Disconnected
                     }
                 } else {
-                    false
+                    ErrorKind::Disconnected
                 }
             }
-            _ => false,
+            _ => ErrorKind::Disconnected,
         }
     }
 }
