@@ -11,3 +11,4 @@ license-file.workspace = true
 serialport = "4.10.1"
 thiserror = { version = "2.0.21", default-features = false }
 ci-v-link = { version = "0.1", path = "../ci-v-link" }
+ci-v = { version = "0.1", path = "../ci-v" }

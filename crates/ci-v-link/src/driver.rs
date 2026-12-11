@@ -1,4 +1,4 @@
-use crate::{Address, frame::Frame};
+use crate::frame::Frame;
 
 /// ErrorKind descrive la tipologia dell'errore occorso nel Driver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,12 +38,4 @@ pub trait Driver: core::fmt::Debug {
 
     /// send_frame invia sul link il Frame fornito come argomento.
     fn send_frame(&mut self, frame: &Self::Frame) -> Result<usize, Self::Error>;
-}
-
-pub trait Connector {
-    type Driver: Driver;
-    type Error: core::error::Error;
-
-    fn connect(&self) -> Result<Self::Driver, Self::Error>;
-    fn radio(&self) -> Address;
 }

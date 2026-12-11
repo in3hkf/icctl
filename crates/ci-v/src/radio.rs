@@ -1,14 +1,11 @@
-use ci_v_link::{
-    Address,
-    driver::{Connector, Driver},
-    frame::Frame,
-};
+use ci_v_link::{driver::Driver, frame::Frame};
 use thiserror::Error;
 
 use crate::{
     command::{Command, EVENT_FREQ, EVENT_MODE, NG, OK, Response},
+    connector::Connector,
     controller::{Controller, controller},
-    types::TransceiverId,
+    types::{Address, TransceiverId},
 };
 
 /// Model permette di identificare in maniera univoca un modello specifico di
@@ -28,10 +25,10 @@ pub trait Model {
         Self::Name
     }
 
-    #[inline]
-    fn is_this_model(transceiver_id: TransceiverId) -> bool {
-        transceiver_id.0 == Self::Transceiver_Id
-    }
+    // #[inline]
+    // fn is_this_model(transceiver_id: TransceiverId) -> bool {
+    //     transceiver_id.0 == Self::Transceiver_Id
+    // }
 }
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,14 +72,14 @@ impl Radio<NoModel> {
 }
 
 impl<M: Model> Radio<M> {
-    pub fn get_address(self, address: Address) -> Self {
+    pub fn with_address(self, address: Address) -> Self {
         Self {
             address: Some(address),
             ..self
         }
     }
 
-    pub fn connect<C: Connector + Send + 'static>(self, connector: C) -> Self {
+    pub fn connect<C: Connector<M> + Send + 'static>(self, connector: C) -> Self {
         Self {
             controller: Some(controller(connector)),
             ..self

@@ -6,12 +6,15 @@ use std::{
 };
 
 use ci_v_link::{
-    Address,
-    driver::{Connector, Driver, DriverError, ErrorKind},
+    driver::{Driver, DriverError, ErrorKind},
     frame::Frame,
 };
 
-use crate::types::Bytes;
+use crate::{
+    connector::Connector,
+    radio::Model,
+    types::{Address, Bytes},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Key {
@@ -78,10 +81,11 @@ impl Controller {
     }
 }
 
-pub(crate) fn controller<D, C>(connector: C) -> Controller
+pub(crate) fn controller<M, D, C>(connector: C) -> Controller
 where
+    M: Model,
     D: Driver,
-    C: Connector<Driver = D> + Send + 'static,
+    C: Connector<M, Driver = D> + Send + 'static,
 {
     let (tx, rx) = channel();
 

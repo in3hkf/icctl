@@ -1,8 +1,8 @@
 use std::convert::Infallible;
 
 use ci_v::{
+    Bytes,
     command::{self, Command, Response},
-    types::Bytes,
 };
 use thiserror::Error;
 

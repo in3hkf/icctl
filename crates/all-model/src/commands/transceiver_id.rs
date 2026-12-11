@@ -1,7 +1,7 @@
 use ci_v::{
+    Bytes, TransceiverId,
     command::{self, Command},
     radio::Model,
-    types::{Bytes, TransceiverId},
 };
 
 pub fn read_transceiver_id() -> ReadTransceiverID {
