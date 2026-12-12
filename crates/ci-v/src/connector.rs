@@ -8,5 +8,5 @@ pub trait Connector<M: Model> {
     type Driver: Driver;
     type Error: core::error::Error;
 
-    fn connect(&self) -> Result<Self::Driver, Self::Error>;
+    fn connect(self) -> Result<Self::Driver, Self::Error>;
 }
