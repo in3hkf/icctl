@@ -7,13 +7,15 @@ use ci_v::{connector::Connector, radio::Model};
 use ci_v_link::{
     EOM_CODE,
     driver::{Driver, DriverError, ErrorKind},
-    frame::{CodecError, Encoder, Frame as FrameTrait},
+    frame::{
+        Frame as FrameTrait,
+        decoder::{FrameDecodeError, decode_frame},
+        encoder::{self, EncodeError},
+    },
 };
 use serialport::{SerialPort, SerialPortType};
 use std::{boxed::Box, string::String, vec::Vec};
 use thiserror::Error;
-
-use crate::{FrameDecodeError, decode_frame};
 
 // Verificato su macOS con IC-705: cu.usbmodem11201 (A) e cu.usbmodem11203 (B).
 #[cfg(target_os = "macos")]
@@ -37,8 +39,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("unexpected end of stream")]
     Eof,
-    #[error("Codec error: {0}")]
-    Codec(#[from] CodecError),
+    #[error("Encode error: {0}")]
+    Encoder(#[from] EncodeError),
     #[error("Frame Decoder Error: {0}")]
     FrameDecoder(#[from] FrameDecodeError),
 }
@@ -149,7 +151,7 @@ impl Driver for UsbPort {
 
     fn send_frame(&mut self, frame: &Self::Frame) -> Result<usize, Self::Error> {
         let mut tx_buffer = [0; 1024];
-        let n = Encoder::encode(frame, tx_buffer.as_mut_slice())?;
+        let n = encoder::encode(frame, tx_buffer.as_mut_slice())?;
         println!("Sending Frame payload: {:X?}", &tx_buffer[0..n]);
         let m = self.reader.get_mut().write(&tx_buffer[0..n])?;
         Ok(m)
