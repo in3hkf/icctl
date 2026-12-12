@@ -12,7 +12,7 @@ use ci_v_link::{
 
 use crate::{
     connector::Connector,
-    radio::Model,
+    radio::{Model, Radio},
     types::{Address, Bytes},
 };
 
@@ -67,21 +67,11 @@ pub(crate) enum ControllerExitState {
 }
 
 pub(crate) struct Controller {
-    address: Option<Address>,
     sender: Sender<Control>,
     handle: JoinHandle<ControllerExitState>,
 }
 
-impl Controller {
-    pub(crate) fn get_address(&self) -> u8 {
-        match self.address {
-            Some(ref addr) => addr.get(),
-            None => 0xE0,
-        }
-    }
-}
-
-pub(crate) fn controller<M, D, C>(connector: C) -> Controller
+pub(crate) fn controller<M, D, C>(radio: &Radio<M>, connector: C) -> Controller
 where
     M: Model,
     D: Driver,
@@ -89,7 +79,13 @@ where
 {
     let (tx, rx) = channel();
 
+    let radio_address = radio.get_radio_address();
+    let controller_address = radio.get_controller_address();
+
     let handle = thread::spawn(move || {
+        let radio_address = radio_address;
+        let controller_address = controller_address;
+
         let mut driver = match connector.connect() {
             Ok(d) => d,
             Err(e) => {
@@ -133,9 +129,5 @@ where
         }
     });
 
-    Controller {
-        sender: tx,
-        handle,
-        address: None,
-    }
+    Controller { sender: tx, handle }
 }

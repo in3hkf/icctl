@@ -9,7 +9,14 @@ use crate::command::Response;
 /// Address è il byte identificativo di una radio Icom o del Controller.
 /// Ogni radio ha un valore preimpostato che può essere cambiato mediante i menù
 /// della radio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Address(pub(crate) u8);
+
+impl From<u8> for Address {
+    fn from(value: u8) -> Self {
+        Address(value)
+    }
+}
 
 #[derive(Debug, Error)]
 pub struct InvalidAddress;

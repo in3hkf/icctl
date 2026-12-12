@@ -1,11 +1,12 @@
-use ci_v_link::{driver::Driver, frame::Frame};
+use ci_v_link::driver::Driver;
 use thiserror::Error;
 
 use crate::{
-    command::{Command, EVENT_FREQ, EVENT_MODE, NG, OK, Response},
+    command::Response,
     connector::Connector,
     controller::{Controller, controller},
-    types::{Address, TransceiverId},
+    radio::addressing::Addressing,
+    types::Address,
 };
 
 /// Model permette di identificare in maniera univoca un modello specifico di
@@ -24,11 +25,6 @@ pub trait Model {
     fn model() -> &'static str {
         Self::Name
     }
-
-    // #[inline]
-    // fn is_this_model(transceiver_id: TransceiverId) -> bool {
-    //     transceiver_id.0 == Self::Transceiver_Id
-    // }
 }
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,10 +48,12 @@ pub enum Error<D: Driver, R: Response> {
     Unknown,
 }
 
+mod addressing;
+
 /// Radio
 pub struct Radio<M> {
     model: M,
-    address: Option<Address>,
+    addressing: Addressing,
     controller: Option<Controller>,
 }
 
@@ -65,23 +63,26 @@ impl Radio<NoModel> {
     pub fn with_model<M: Model>(model: M) -> Radio<M> {
         Radio {
             model,
-            address: None,
+            addressing: Addressing::for_model::<M>(),
             controller: None,
         }
     }
 }
 
 impl<M: Model> Radio<M> {
-    pub fn with_address(self, address: Address) -> Self {
-        Self {
-            address: Some(address),
-            ..self
-        }
+    pub fn radio_address(mut self, radio: impl Into<Address>) -> Self {
+        self.addressing.radio = radio.into();
+        self
+    }
+
+    pub fn controller_address(mut self, controller: impl Into<Address>) -> Self {
+        self.addressing.controller = controller.into();
+        self
     }
 
     pub fn connect<C: Connector<M> + Send + 'static>(self, connector: C) -> Self {
         Self {
-            controller: Some(controller(connector)),
+            controller: Some(controller(&self, connector)),
             ..self
         }
     }
@@ -134,11 +135,12 @@ impl<M: Model> Radio<M> {
 
 // Private implementation
 impl<M: Model> Radio<M> {
-    fn get_radio_address(&self) -> u8 {
-        match self.address {
-            Some(ref addr) => addr.get(),
-            None => M::Transceiver_Id,
-        }
+    pub(crate) fn get_radio_address(&self) -> Address {
+        self.addressing.radio()
+    }
+
+    pub(crate) fn get_controller_address(&self) -> Address {
+        self.addressing.controller()
     }
 
     // #[doc(hidden)]
