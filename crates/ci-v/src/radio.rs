@@ -54,7 +54,6 @@ mod addressing;
 pub struct Radio<M> {
     model: M,
     addressing: Addressing,
-    controller: Option<Controller>,
 }
 
 pub struct NoModel;
@@ -64,7 +63,6 @@ impl Radio<NoModel> {
         Radio {
             model,
             addressing: Addressing::for_model::<M>(),
-            controller: None,
         }
     }
 }
@@ -80,10 +78,9 @@ impl<M: Model> Radio<M> {
         self
     }
 
-    pub fn connect<C: Connector<M> + Send + 'static>(self, connector: C) -> Self {
-        Self {
-            controller: Some(controller(&self, connector)),
-            ..self
+    pub fn connect<C: Connector<M> + Send + 'static>(&self, connector: C) -> ControlledRadio {
+        ControlledRadio {
+            controller: controller(&self, connector),
         }
     }
 
@@ -182,3 +179,12 @@ impl<M: Model> Radio<M> {
 //     IsEvent(usize, usize),
 //     Unknown(usize, usize),
 // }
+
+/// `ControlledRadio` è una radio Icom che ha una connessione controllata e il
+/// cui dialogo avviene attraverso il driver fornito dal connector. Attraverso
+/// `ControlledRadio` avvengono tutte le interazioni con la radio: si possono
+/// inviare richieste di comandi, sottoscriversi ad eventi e risposte di comandi
+/// di interesse.
+pub struct ControlledRadio {
+    controller: Controller,
+}
