@@ -49,9 +49,7 @@ pub trait Command<M: Model>: Sized + std::fmt::Debug {
 
 /// Si crea una versione codificata di un comando con [`Encoder::with_cn`], che
 /// richiede il comando `Cn`, e poi si concatenano nell'ordine corretto i campi
-/// opzionali `Sc` e i `format` che compongono `Data`. L'ordine è imposto dal
-/// sistema dei tipi (typestate): un ordine errato non compila.
-/// Si chiude con `done()`.
+/// opzionali `Sc` e i `format` che compongono `Data`.
 ///
 /// ```ignore
 /// let bytes = Encoder::with_cn(0x1A)
@@ -66,7 +64,8 @@ pub struct Encoder;
 impl Encoder {
     /// Avvia la codifica con il codice comando `Cn`.
     ///
-    /// È l'unico punto d'ingresso: non può esistere un `Octets` senza `Cn`.
+    /// È l'unico modo per iniziare la codifica di un comando: non può esistere
+    /// la rappresentazione `Bytes` di un qualsiasi comando che sia privo `Cn`.
     pub fn with_cn(cn: u8) -> WithCn {
         let mut v = Vec::with_capacity(16);
         v.push(cn);
@@ -74,22 +73,16 @@ impl Encoder {
     }
 }
 
-/// Stato della codifica: è stato inserito solo `Cn`.
-///
-/// Da qui si può proseguire con `sc`, con `format`, oppure chiudere con `done`.
+/// Rappresenta l'encoder di un comando che è composto solo dal campo `Cn`.
 #[derive(Debug)]
 pub struct WithCn(Vec<u8>);
 
-/// Stato della codifica: sono stati inseriti `Cn` e `Sc`.
-///
-/// Da qui si può proseguire con `format`, oppure chiudere con `done`.
+/// Rappresenta l'encoder di un comando che è composto da `Cn` e `Sc`.
 #[derive(Debug)]
 pub struct WithSc(Vec<u8>);
 
-/// Stato della codifica: sono stati inseriti `Cn`, l'eventuale `Sc` e almeno
+/// Rappresenta l'encoder di un comando composto da `Cn`, l'eventuale `Sc` e almeno
 /// un `format` di `Data`.
-///
-/// Da qui si possono aggiungere altri `format`, oppure chiudere con `done`.
 #[derive(Debug)]
 pub struct WithData(Vec<u8>);
 
