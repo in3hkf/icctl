@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, VecDeque},
-    sync::mpsc::{RecvTimeoutError, Sender, channel},
+    sync::mpsc::{Sender, TryRecvError, channel},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -39,6 +39,7 @@ impl From<&Subscriber> for Key {
         Key { cn: s.cn, sc: s.sc }
     }
 }
+
 #[derive(Debug, Clone)]
 pub struct Request {
     cn: u8,
@@ -92,12 +93,14 @@ where
                 return ControllerExitState::FactoryError(format!("{e}"));
             }
         };
+
+        let mut current_request: Option<Request> = None;
         let mut requests: VecDeque<Request> = VecDeque::new();
         let mut subscribers: HashMap<Key, Vec<Subscriber>> = HashMap::new();
 
         loop {
             // Ricevo i nuovi Control
-            match rx.recv_timeout(Duration::from_millis(100)) {
+            match rx.try_recv() {
                 Ok(control) => match control {
                     Control::Require(request) => {
                         requests.push_back(request);
@@ -110,22 +113,41 @@ where
                     }
                 },
                 Err(e) => match e {
-                    RecvTimeoutError::Timeout => (),
-                    RecvTimeoutError::Disconnected => {
+                    TryRecvError::Empty => (),
+                    TryRecvError::Disconnected => {
                         eprintln!("Controller control channel closed!");
                         return ControllerExitState::ControlChClosed;
                     }
                 },
             }
+
+            // Se nessuna richesta è presente, invio la prossima richiesta in coda.
+            if current_request.is_none() {
+                if let Some(r) = requests.pop_front() {
+                    // driver.send_frame(...) TODO! Aggiungere helper per creare Frame da Request.
+                    current_request = Some(r);
+                    // TODO! Valutare se aggiungere la gestione di un timeout per la ricezione della
+                    // risposta a tale request. Infatti se gli eventi di transceiver sono attivi e
+                    // l'utente ha agito sulla sintonia o sul mode tale richiesta non otterà mai una
+                    // risposta.
+                }
+            }
+
             // Ricevo dal driver
             match driver.receive_frame() {
                 Ok(_) => todo!(),
+                // TODO! In caso di qualche errore nella gestione del frame ricevuto
+                //       forse vale la pena pensare ad un canale di segnalazione al
+                //       quale ControlledRadio può sottoscriversi per ricevere tali
+                //       segnalazioni.
                 Err(e) if e.kind() != ErrorKind::Disconnected => continue,
                 Err(e) => {
                     eprintln!("Receiving from radio reports an uncoverable error: {e}.");
                     return ControllerExitState::DriverError(format!("{e}"));
                 }
             }
+
+            // TODO! Eventuale gestione del timeout per current_request.
         }
     });
 
