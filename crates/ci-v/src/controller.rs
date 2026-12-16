@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::mpsc::{Sender, TryRecvError, channel},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use ci_v_link::{
@@ -11,10 +11,13 @@ use ci_v_link::{
 };
 
 use crate::{
+    FrameBuilder,
     connector::Connector,
     radio::{Model, Radio},
     types::{Address, Bytes},
 };
+
+const REQ_TIMEOUT_MS: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Key {
@@ -23,8 +26,12 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    pub(crate) fn search<F: Frame>(&self, in_frame: F) -> bool {
-        false
+    pub(crate) fn is_in<F: Frame>(&self, frame: &F) -> bool {
+        let [_da, _sa, cn, rest @ ..] = frame.payload() else {
+            return false;
+        };
+
+        self.cn == *cn && rest.starts_with(self.sc)
     }
 }
 
@@ -41,11 +48,22 @@ impl From<&Subscriber> for Key {
 }
 
 #[derive(Debug, Clone)]
+pub struct Report {
+    reporter: Sender<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Response {
+    Timeout,
+    Received(Bytes),
+}
+
+#[derive(Debug, Clone)]
 pub struct Request {
     cn: u8,
     sc: &'static [u8],
     cmd: Bytes,
-    res: Sender<Bytes>,
+    res: Sender<Response>,
 }
 
 #[derive(Debug, Clone)]
@@ -59,6 +77,7 @@ pub struct Subscriber {
 pub(crate) enum Control {
     Require(Request),
     Subscribe(Subscriber),
+    Reports(Report),
 }
 
 pub(crate) enum ControllerExitState {
@@ -94,9 +113,10 @@ where
             }
         };
 
-        let mut current_request: Option<Request> = None;
+        let mut current_request: Option<(Request, Instant)> = None;
         let mut requests: VecDeque<Request> = VecDeque::new();
         let mut subscribers: HashMap<Key, Vec<Subscriber>> = HashMap::new();
+        let mut reports: Vec<Report> = Vec::new();
 
         loop {
             // Ricevo i nuovi Control
@@ -111,6 +131,9 @@ where
                             .or_default()
                             .push(subscriber);
                     }
+                    Control::Reports(report) => {
+                        reports.push(report);
+                    }
                 },
                 Err(e) => match e {
                     TryRecvError::Empty => (),
@@ -124,22 +147,36 @@ where
             // Se nessuna richesta è presente, invio la prossima richiesta in coda.
             if current_request.is_none() {
                 if let Some(r) = requests.pop_front() {
-                    // driver.send_frame(...) TODO! Aggiungere helper per creare Frame da Request.
-                    current_request = Some(r);
-                    // TODO! Valutare se aggiungere la gestione di un timeout per la ricezione della
-                    // risposta a tale request. Infatti se gli eventi di transceiver sono attivi e
-                    // l'utente ha agito sulla sintonia o sul mode tale richiesta non otterà mai una
-                    // risposta.
+                    let payload = FrameBuilder::new()
+                        .da(radio_address)
+                        .sa(controller_address)
+                        .command(&r.cmd);
+                    if let Err(e) = driver.send_frame(&D::Frame::with_payload(payload.as_ref())) {
+                        match e.kind() {
+                            ErrorKind::Timeout => todo!(),
+                            ErrorKind::Protocol => todo!(),
+                            ErrorKind::Disconnected => todo!(),
+                            _ => eprintln!(
+                                // TODO! gestire un log o altro.
+                                "Oops! Driver ErrorKind needs a revision here: {}",
+                                line!()
+                            ),
+                        }
+                    }
+                    current_request = Some((r, Instant::now()));
                 }
             }
 
             // Ricevo dal driver
             match driver.receive_frame() {
-                Ok(_) => todo!(),
-                // TODO! In caso di qualche errore nella gestione del frame ricevuto
-                //       forse vale la pena pensare ad un canale di segnalazione al
-                //       quale ControlledRadio può sottoscriversi per ricevere tali
-                //       segnalazioni.
+                Ok(frame) => frame_handler(
+                    frame,
+                    radio_address,
+                    controller_address,
+                    &mut current_request,
+                    &mut subscribers,
+                    &mut reports,
+                ),
                 Err(e) if e.kind() != ErrorKind::Disconnected => continue,
                 Err(e) => {
                     eprintln!("Receiving from radio reports an uncoverable error: {e}.");
@@ -147,9 +184,83 @@ where
                 }
             }
 
-            // TODO! Eventuale gestione del timeout per current_request.
+            // Gestione del timeout per current_request.
+            if current_request
+                .as_ref()
+                .is_some_and(|(_r, t)| t.elapsed() > REQ_TIMEOUT_MS)
+            {
+                let (r, _) = current_request.take().unwrap();
+                let _ = r.res.send(Response::Timeout);
+            }
         }
     });
 
     Controller { sender: tx, handle }
+}
+
+pub(crate) fn frame_handler<F: Frame>(
+    frame: F,
+    radio: Address,
+    controller: Address,
+    request: &mut Option<(Request, Instant)>,
+    subscribers: &mut HashMap<Key, Vec<Subscriber>>,
+    reports: &mut Vec<Report>,
+) {
+    let payload = frame.payload();
+
+    let [da, sa, cmd @ ..] = payload else {
+        // Il payload non è nel formato atteso:
+        // [Da, Sa, Cmd]
+        report("Non-compliant frame payload", payload, reports);
+        return;
+    };
+
+    // Va gestito tutto ciò che la radio invia al controller, quindi deve essere:
+    // * Da = E0 oppure l'indirizzo del controller,
+    // * Sa = indirizzo della radio.
+    // Se invece Da contiene l'indirizzo della radio e Sa E0 (o l'indirizzo del
+    // controller), allora il messaggio è l'eco che la radio invia al controller
+    // e, come tale, va scartato.
+    if *da != controller.get() || *sa != radio.get() {
+        report("Echo Frame", payload, reports);
+        return;
+    }
+
+    let [c_n, rest @ ..] = cmd else {
+        // Il comando ricevuto è vuoto e ciò, ovviamente, non è permesso.
+        report("Non-compliant command", payload, reports);
+        return;
+    };
+
+    // E' stata ricevuta la risposta alla richiesta attuale?
+    // TODO! Non sono sicuro che l'if funzioni in tutti i casi: da verificare
+    //   + OK e NG
+    //   + comandi senza Sc.
+    let is_response_present = matches!(request, Some((Request { cn, sc, cmd: _, res: _ }, ..)) if *cn == *c_n && rest.starts_with(sc) );
+
+    // Se si allora inviamola al richiedente.
+    if is_response_present {
+        if let Some((req, _)) = request.take() {
+            if let Err(e) = req
+                .res
+                .send(Response::Received(Bytes::from_iter(cmd.iter().copied())))
+            {
+                eprintln!("Response channel already closed for this request: {req:?} [{e}]");
+            }
+        }
+    }
+
+    // Notifichiamo eventuali sottoscrittori all'attuale Frame.
+    subscribers.retain(|key, subs| {
+        if key.is_in(&frame) {
+            subs.retain(|s| s.sub.send(Bytes::from_iter(cmd.iter().copied())).is_ok());
+        }
+        !subs.is_empty()
+    });
+}
+
+fn report(msg: &str, payload: &[u8], reports: &mut Vec<Report>) {
+    let report = format!("{msg}. Payload: {payload:X?}");
+
+    reports.retain(|r| r.reporter.send(report.clone()).is_ok());
 }

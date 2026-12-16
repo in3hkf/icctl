@@ -108,3 +108,57 @@ impl Deref for Bytes {
         &self.0
     }
 }
+
+/// Unset indica la mancanza di indicazione del relativo indirizzo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Unset {}
+
+/// Builder del payload CI-V `Da + Sa + Command`.
+///
+/// Usa il typestate: `Unset` = campo non ancora impostato, `Address` = impostato.
+/// `command` è disponibile solo dopo aver impostato sia `da` sia `sa`.
+#[derive(Debug, Clone, Copy)]
+pub struct FrameBuilder<Da, Sa> {
+    da: Da,
+    sa: Sa,
+}
+
+impl FrameBuilder<Unset, Unset> {
+    pub const fn new() -> Self {
+        Self {
+            da: Unset {},
+            sa: Unset {},
+        }
+    }
+}
+
+impl Default for FrameBuilder<Unset, Unset> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<Sa> FrameBuilder<Unset, Sa> {
+    /// Imposta l'indirizzo di destinazione (Da).
+    pub fn da(self, da: Address) -> FrameBuilder<Address, Sa> {
+        FrameBuilder { da, sa: self.sa }
+    }
+}
+
+impl<Da> FrameBuilder<Da, Unset> {
+    /// Imposta l'indirizzo sorgente (Sa).
+    pub fn sa(self, sa: Address) -> FrameBuilder<Da, Address> {
+        FrameBuilder { da: self.da, sa }
+    }
+}
+
+impl FrameBuilder<Address, Address> {
+    /// Imposta il command (`Cn + Sc + Data`) e restituisce il payload
+    /// `Da + Sa + Command`.
+    pub fn command(self, command: &Bytes) -> Bytes {
+        [self.da.get(), self.sa.get()]
+            .into_iter()
+            .chain(command.iter().copied())
+            .collect()
+    }
+}
