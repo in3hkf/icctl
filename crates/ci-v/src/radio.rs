@@ -1,10 +1,15 @@
+use std::{
+    marker::PhantomData,
+    sync::mpsc::{Receiver, channel},
+};
+
 use ci_v_link::driver::Driver;
 use thiserror::Error;
 
 use crate::{
-    command::Response,
+    command::{Command, Response},
     connector::Connector,
-    controller::{Controller, controller},
+    controller::{self, Control, Controller, Request, controller},
     radio::addressing::Addressing,
     types::Address,
 };
@@ -78,9 +83,10 @@ impl<M: Model> Radio<M> {
         self
     }
 
-    pub fn connect<C: Connector<M> + Send + 'static>(&self, connector: C) -> ControlledRadio {
+    pub fn connect<C: Connector<M> + Send + 'static>(&self, connector: C) -> ControlledRadio<M> {
         ControlledRadio {
             controller: controller(&self, connector),
+            model: PhantomData,
         }
     }
 
@@ -185,6 +191,36 @@ impl<M: Model> Radio<M> {
 /// `ControlledRadio` avvengono tutte le interazioni con la radio: si possono
 /// inviare richieste di comandi, sottoscriversi ad eventi e risposte di comandi
 /// di interesse.
-pub struct ControlledRadio {
+pub struct ControlledRadio<M> {
     controller: Controller,
+    // TODO! Potrebbe essere utile avere Model: Copy ?
+    // Si potrebbe evitare questo Phantom... Ma non si avrebbe comunque un grande vantaggio!
+    model: PhantomData<M>,
+}
+
+impl<M: Model> ControlledRadio<M> {
+    pub fn request<C: Command<M>>(&self, mut command: C) -> Result<RadioRequest<C::Response>, ()> {
+        let (s, r) = channel::<controller::Response>();
+        let req = Request {
+            cn: C::Cn,
+            sc: C::Sc,
+            cmd: command.encode(),
+            res: s,
+        };
+        match self.controller.add_control(Control::Require(req)) {
+            Ok(_) => Ok(RadioRequest {
+                receiver: r,
+                response: PhantomData,
+            }),
+            Err(_) => Err(()),
+        }
+    }
+}
+
+// Forse RadioRequest potrebbe avere anche un generico Mode che permette
+// di differenziare come va gestito il receiver e di conseguenza quale
+// API si preferisce usare di caso in caso.
+pub struct RadioRequest<R: Response> {
+    receiver: Receiver<controller::Response>,
+    response: PhantomData<R>,
 }

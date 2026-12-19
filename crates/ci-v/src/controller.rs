@@ -9,6 +9,7 @@ use ci_v_link::{
     driver::{Driver, DriverError, ErrorKind},
     frame::Frame,
 };
+use thiserror::Error;
 
 use crate::{
     FrameBuilder,
@@ -60,10 +61,10 @@ pub enum Response {
 
 #[derive(Debug, Clone)]
 pub struct Request {
-    cn: u8,
-    sc: &'static [u8],
-    cmd: Bytes,
-    res: Sender<Response>,
+    pub(crate) cn: u8,
+    pub(crate) sc: &'static [u8],
+    pub(crate) cmd: Bytes,
+    pub(crate) res: Sender<Response>,
 }
 
 #[derive(Debug, Clone)]
@@ -80,15 +81,68 @@ pub(crate) enum Control {
     Reports(Report),
 }
 
+#[derive(Debug, Error)]
 pub(crate) enum ControllerExitState {
-    FactoryError(String),
+    #[error("Connector error: {0}")]
+    ConnectorError(String),
+    #[error("Control channel is closed.")]
     ControlChClosed,
+    #[error("Driver error: {0}")]
     DriverError(String),
+    #[error("Controller thread terminated")]
+    ControllerTerminated,
 }
 
 pub(crate) struct Controller {
     sender: Sender<Control>,
     handle: JoinHandle<ControllerExitState>,
+}
+
+#[derive(Debug, Error)]
+#[error("Error in the controller: {source}")]
+pub struct ControllerError {
+    control: Option<Control>,
+    #[source]
+    source: ControllerExitState,
+}
+
+impl Controller {
+    // add_control: valutare se ha senso cambiare...
+    pub(crate) fn add_control(&self, control: Control) -> Result<(), ControllerError> {
+        if self.handle.is_finished() {
+            return Err(ControllerError {
+                control: Some(control),
+                source: ControllerExitState::ControllerTerminated,
+            });
+        }
+        match self.sender.send(control) {
+            Ok(_) => Ok(()),
+            Err(e) => Err(ControllerError {
+                control: Some(e.0),
+                source: ControllerExitState::ControlChClosed,
+            }),
+        }
+    }
+
+    // Non mi piace questo metodo: per fortuna è solo interno :D
+    pub(crate) fn exit_state(self) -> Result<Self, ControllerError> {
+        if self.handle.is_finished() {
+            match self.handle.join() {
+                Ok(state) => {
+                    return Err(ControllerError {
+                        control: None,
+                        source: state,
+                    });
+                }
+                Err(e) => Err(ControllerError {
+                    control: None,
+                    source: ControllerExitState::ControllerTerminated,
+                }),
+            }
+        } else {
+            Ok(self)
+        }
+    }
 }
 
 pub(crate) fn controller<M, D, C>(radio: &Radio<M>, connector: C) -> Controller
@@ -109,7 +163,7 @@ where
         let mut driver = match connector.connect() {
             Ok(d) => d,
             Err(e) => {
-                return ControllerExitState::FactoryError(format!("{e}"));
+                return ControllerExitState::ConnectorError(format!("{e}"));
             }
         };
 
@@ -153,9 +207,25 @@ where
                         .command(&r.cmd);
                     if let Err(e) = driver.send_frame(&D::Frame::with_payload(payload.as_ref())) {
                         match e.kind() {
-                            ErrorKind::Timeout => todo!(),
-                            ErrorKind::Protocol => todo!(),
-                            ErrorKind::Disconnected => todo!(),
+                            ErrorKind::Timeout => {
+                                // Se non è stato inviato questo frame per un timeout,
+                                // tale richesta va rimessa in coda nella stessa posizione.
+                                requests.push_front(r);
+                                eprintln!("Timeout sending frame to the radio: rescheduled");
+                                continue;
+                            }
+                            ErrorKind::Protocol => {
+                                // E' stato trovato un errore nella codifica del frame: va scartato.
+                                eprintln!("Protocol error for payload: {payload:X?}");
+                                continue;
+                            }
+                            ErrorKind::Disconnected => {
+                                // Driver è disconnesso dalla Radio: errore non recuperabile.
+                                eprintln!("Oops! Driver is disconnected from the radio.");
+                                return ControllerExitState::DriverError(format!(
+                                    "Driver disconnected!: {e}"
+                                ));
+                            }
                             _ => eprintln!(
                                 // TODO! gestire un log o altro.
                                 "Oops! Driver ErrorKind needs a revision here: {}",
