@@ -35,10 +35,10 @@ impl ChannelGroup {
 
     pub fn to_bcd(&self) -> Vec<u8> {
         if self.is_call_group() {
-            return self.0.to_bcd();
+            return self.0.to_bcd_be();
         }
 
-        let mut gr = self.0.to_bcd();
+        let mut gr = self.0.to_bcd_be();
         gr.insert(0, 0x00);
 
         gr
@@ -106,14 +106,14 @@ impl Channel {
     pub fn to_bcd(&self) -> Vec<u8> {
         match self.0 {
             ChannelType::Call(c) => {
-                let mut ch = c.to_bcd();
+                let mut ch = c.to_bcd_be();
                 if ch.len() == 1 {
                     ch.insert(0, 0x00);
                 }
                 ch
             }
             ChannelType::NoCall(c) => {
-                let mut ch = c.to_bcd();
+                let mut ch = c.to_bcd_be();
                 if ch.len() == 1 {
                     ch.insert(0, 0x00);
                 }
