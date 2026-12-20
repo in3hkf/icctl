@@ -138,7 +138,6 @@ impl Driver for UsbPort {
             }
             Err(e) => match e.kind() {
                 std::io::ErrorKind::TimedOut => {
-                    eprintln!("Timeout");
                     return Err(Error::from(e));
                 }
                 err @ _ => {
