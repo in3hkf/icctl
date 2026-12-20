@@ -1,6 +1,7 @@
 use std::{
     marker::PhantomData,
     sync::mpsc::{Receiver, channel},
+    thread,
 };
 
 use ci_v_link::driver::Driver;
@@ -9,7 +10,7 @@ use thiserror::Error;
 use crate::{
     command::{Command, Response},
     connector::Connector,
-    controller::{self, Control, Controller, Request, controller},
+    controller::{self, Control, Controller, ControllerError, Request, controller},
     radio::addressing::Addressing,
     types::Address,
 };
@@ -89,51 +90,6 @@ impl<M: Model> Radio<M> {
             model: PhantomData,
         }
     }
-
-    // exec invia alla Radio il comando
-    // pub fn exec<C: Command<M>>(
-    //     &mut self,
-    //     mut cmd: C,
-    // ) -> Result<C::Response, Error<D, C::Response>> {
-    //     let command = cmd.encode();
-    //     let mut payload: Vec<u8> = Vec::with_capacity(C::N + 5);
-    //     payload.push(self.get_radio_address());
-    //     payload.push(self.get_controller_address());
-    //     payload.extend_from_slice(&command);
-    //     let req_frame = D::Frame::with_payload(payload);
-
-    //     self.driver
-    //         .send_frame(&req_frame)
-    //         .map_err(|e| Error::Driver(e))?;
-
-    //     let res_frame = self.driver.receive_frame().map_err(|e| Error::Driver(e))?;
-    //     let payload = res_frame.payload();
-    //     match self.check_received_frame::<C>(payload) {
-    //         CheckResult::IsNG(i) => {
-    //             println!("Response is NG: {:X?}", payload[i]);
-    //             Err(Error::NGResponse)
-    //         }
-    //         CheckResult::IsOK(_) => todo!(),
-    //         CheckResult::IsRequest(s, e) => {
-    //             println!(
-    //                 "Response is a request: is Echo activated? {:X?}",
-    //                 &payload[s..e]
-    //             );
-    //             Err(Error::IsEcho)
-    //         }
-    //         CheckResult::IsResponse(s, e) => {
-    //             C::Response::response(&payload[s..e]).map_err(|e| Error::Command(e))
-    //         }
-    //         CheckResult::IsEvent(s, e) => {
-    //             println!("Event: {:X?}", &payload[s..e]);
-    //             Err(Error::EventReceived)
-    //         }
-    //         Unknown(s, e) => {
-    //             println!("Unknown frame received: {:X?}", &payload[s..e]);
-    //             Err(Error::Unknown)
-    //         }
-    //     }
-    // }
 }
 
 // Private implementation
@@ -145,46 +101,7 @@ impl<M: Model> Radio<M> {
     pub(crate) fn get_controller_address(&self) -> Address {
         self.addressing.controller()
     }
-
-    // #[doc(hidden)]
-    // // check_received_frame permette di verificare che il frame ricevuto sia la
-    // // risposta al comando inviato.
-    // fn check_received_frame<C: Command<M>>(&self, payload: &[u8]) -> CheckResult {
-    //     let (ctrl, radio) = (self.get_controller_address(), self.get_radio_address());
-    //     let len = payload.len();
-
-    //     // radio -> controller: il primo indirizzo è la destinazione
-    //     if let Some(rest) = payload.strip_prefix(&[ctrl, radio]) {
-    //         return match rest {
-    //             [NG] => CheckResult::IsNG(2),
-    //             [OK] => CheckResult::IsOK(2),
-    //             // prima la risposta al comando inviato...
-    //             [cn, tail @ ..] if *cn == C::Cn && tail.starts_with(C::Sc) => {
-    //                 CheckResult::IsResponse(2, len)
-    //             }
-    //             // ...poi gli eventi spontanei (transceive)
-    //             [EVENT_FREQ | EVENT_MODE, ..] => CheckResult::IsEvent(2, len),
-    //             _ => Unknown(0, len),
-    //         };
-    //     }
-
-    //     // controller -> radio (eco della nostra request)
-    //     if payload.starts_with(&[radio, ctrl]) {
-    //         return CheckResult::IsRequest(0, len);
-    //     }
-
-    //     Unknown(0, len)
-    // }
 }
-
-// enum CheckResult {
-//     IsNG(usize),
-//     IsOK(usize),
-//     IsRequest(usize, usize),
-//     IsResponse(usize, usize),
-//     IsEvent(usize, usize),
-//     Unknown(usize, usize),
-// }
 
 /// `ControlledRadio` è una radio Icom che ha una connessione controllata e il
 /// cui dialogo avviene attraverso il driver fornito dal connector. Attraverso
@@ -199,7 +116,10 @@ pub struct ControlledRadio<M> {
 }
 
 impl<M: Model> ControlledRadio<M> {
-    pub fn request<C: Command<M>>(&self, mut command: C) -> Result<RadioRequest<C::Response>, ()> {
+    pub fn request<C: Command<M>>(
+        &self,
+        mut command: C,
+    ) -> Result<RadioRequest<C::Response>, ControllerError> {
         let (s, r) = channel::<controller::Response>();
         let req = Request {
             cn: C::Cn,
@@ -207,13 +127,13 @@ impl<M: Model> ControlledRadio<M> {
             cmd: command.encode(),
             res: s,
         };
-        match self.controller.add_control(Control::Require(req)) {
-            Ok(_) => Ok(RadioRequest {
-                receiver: r,
-                response: PhantomData,
-            }),
-            Err(_) => Err(()),
-        }
+
+        self.controller.add_control(Control::Require(req))?;
+
+        Ok(RadioRequest {
+            receiver: r,
+            response: PhantomData,
+        })
     }
 }
 
@@ -223,4 +143,37 @@ impl<M: Model> ControlledRadio<M> {
 pub struct RadioRequest<R: Response> {
     receiver: Receiver<controller::Response>,
     response: PhantomData<R>,
+}
+
+impl<R: Response> RadioRequest<R> {
+    pub fn exec<F: FnOnce(R) + Send + 'static>(self, on_response: F) {
+        let RadioRequest {
+            receiver,
+            response: _,
+        } = self;
+
+        thread::spawn(move || {
+            loop {
+                // Blocca il thread finché arriva un messaggio (o il Sender viene droppato)
+                // TODO! Vanno sistemati la gestione degli errori e i tracciamenti con
+                // qualcosa di meglio... Intanto così per validare l'idea e il giro completo.
+                match receiver.recv() {
+                    Ok(res) => match res {
+                        controller::Response::Timeout => {
+                            eprintln!("Timeout received from controller...");
+                            continue;
+                        }
+                        controller::Response::Received(bytes) => match R::response(&bytes) {
+                            Ok(response) => {
+                                on_response(response);
+                                return;
+                            }
+                            Err(e) => eprintln!("Oops! Error {e}"),
+                        },
+                    },
+                    Err(e) => eprintln!("Receiving response from controller reports: {e}"),
+                }
+            }
+        });
+    }
 }
