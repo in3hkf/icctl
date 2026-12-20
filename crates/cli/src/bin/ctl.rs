@@ -16,11 +16,27 @@ pub fn main() -> anyhow::Result<()> {
 
     let mut ic705 = Radio::with_model(Ic705).connect(UsbConnection::default());
 
-    ic705.request(read_transceiver_id())?.exec(|response| {
-        println!("{response}");
-    });
+    ic705
+        .request(read_transceiver_id())?
+        .on_response(|response| {
+            println!("{response}");
+        });
 
-    thread::sleep(Duration::from_secs(3));
+    ic705
+        .request(read_memory().group(1)?.channel(10)?)?
+        .on_response(|response| {
+            println!("Memory G1.C10: {response:X?}");
+        });
+
+    ic705
+        .request(read_memory().group(1)?.channel(11)?)?
+        .on_response(|response| {
+            println!("Memory G1.C11: {response:X?}");
+        });
+
+    while running.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(100));
+    }
 
     Ok(())
 }

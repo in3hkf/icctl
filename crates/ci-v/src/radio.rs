@@ -146,7 +146,7 @@ pub struct RadioRequest<R: Response> {
 }
 
 impl<R: Response> RadioRequest<R> {
-    pub fn exec<F: FnOnce(R) + Send + 'static>(self, on_response: F) {
+    pub fn on_response<F: FnOnce(R) + Send + 'static>(self, exec: F) {
         let RadioRequest {
             receiver,
             response: _,
@@ -165,13 +165,16 @@ impl<R: Response> RadioRequest<R> {
                         }
                         controller::Response::Received(bytes) => match R::response(&bytes) {
                             Ok(response) => {
-                                on_response(response);
+                                exec(response);
                                 return;
                             }
                             Err(e) => eprintln!("Oops! Error {e}"),
                         },
                     },
-                    Err(e) => eprintln!("Receiving response from controller reports: {e}"),
+                    Err(e) => {
+                        eprintln!("Receiving response from controller reports: {e}");
+                        return;
+                    }
                 }
             }
         });
