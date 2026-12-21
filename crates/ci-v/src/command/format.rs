@@ -1,4 +1,5 @@
 use thiserror::Error;
+use tools::bcd::{Bcd, BcdError};
 
 use crate::Bytes;
 
@@ -23,6 +24,8 @@ pub enum ReadError {
     Mismatch,
     #[error("testo non ASCII")]
     NotAscii,
+    #[error(transparent)]
+    Bcd(#[from] BcdError),
 }
 
 /// Lettore di `&[u8]`: permette di scomporre uno stream di byte in uno o più
@@ -65,6 +68,23 @@ impl<'a> Reader<'a> {
 
     pub fn u8(&mut self) -> Result<u8, ReadError> {
         Ok(self.bytes(1)?[0])
+    }
+
+    /// Un byte BCD validato.
+    pub fn bcd(&mut self) -> Result<Bcd, ReadError> {
+        Ok(Bcd::from_byte(self.u8()?)?)
+    }
+
+    /// `n` byte BCD validati, nell'ordine in cui arrivano.
+    /// Se un byte non è BCD valido, il Reader non avanza: la lettura è atomica.
+    pub fn bcd_slice(&mut self, n: usize) -> Result<Vec<Bcd>, ReadError> {
+        let raw = self.peek_bytes(n)?;
+        let digits = raw
+            .iter()
+            .map(|&b| Bcd::from_byte(b))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.bytes(n)?; // consuma solo a validazione riuscita
+        Ok(digits)
     }
 
     pub fn array<const N: usize>(&mut self) -> Result<[u8; N], ReadError> {
@@ -116,5 +136,13 @@ impl<'a> Reader<'a> {
         } else {
             Err(ReadError::TrailingBytes(self.buf.len()))
         }
+    }
+
+    /// Guarda i prossimi `n` byte senza consumarli.
+    pub fn peek_bytes(&self, n: usize) -> Result<&'a [u8], ReadError> {
+        self.buf.get(..n).ok_or(ReadError::Truncated {
+            needed: n,
+            left: self.buf.len(),
+        })
     }
 }

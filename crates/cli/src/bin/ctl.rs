@@ -25,13 +25,13 @@ pub fn main() -> anyhow::Result<()> {
     ic705
         .request(read_memory().group(1)?.channel(10)?)?
         .on_response(|response| {
-            println!("Memory G1.C10: {response:X?}");
+            println!("Memory G1.C10: {response:?}");
         });
 
     ic705
         .request(read_memory().group(1)?.channel(11)?)?
         .on_response(|response| {
-            println!("Memory G1.C11: {response:X?}");
+            println!("Memory G1.C11: {response:?}");
         });
 
     while running.load(Ordering::SeqCst) {

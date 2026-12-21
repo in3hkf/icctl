@@ -53,10 +53,19 @@ pub struct Report {
     reporter: Sender<String>,
 }
 
+/// Contenuto di una risposta ricevuta dalla radio.
+#[derive(Debug, Clone)]
+pub enum Answer {
+    Ok,
+    Ng,
+    /// Solo la parte data di un comando.
+    Data(Bytes),
+}
+
 #[derive(Debug, Clone)]
 pub enum Response {
     Timeout,
-    Received(Bytes),
+    Received(Answer),
 }
 
 #[derive(Debug, Clone)]
@@ -301,29 +310,34 @@ pub(crate) fn frame_handler<F: Frame>(
         report("Non-compliant command", payload, reports);
         return;
     };
-
     // E' stata ricevuta la risposta alla richiesta attuale?
-    // TODO! Non sono sicuro che l'if funzioni in tutti i casi: da verificare
-    //   + OK e NG
-    //   + comandi senza Sc.
-    let is_response_present = matches!(request, Some((Request { cn, sc, cmd: _, res: _ }, ..)) if *cn == *c_n && rest.starts_with(sc) );
+    // Ack: FB = OK, FA = NG (senza Sc né data).
+    // Altrimenti Cn e Sc devono coincidere con quelli della richiesta e
+    // nella risposta resta solo la parte data.
+    let answer = request.as_ref().and_then(|(req, ..)| match *c_n {
+        0xFB => Some(Answer::Ok),
+        0xFA => Some(Answer::Ng),
+        cn if cn == req.cn => rest
+            .strip_prefix(req.sc)
+            .map(|data| Answer::Data(Bytes::copy_from_slice(data))),
+        _ => None,
+    });
 
-    // Se si allora inviamola al richiedente.
-    if is_response_present {
+    // Se sì, inviamola al richiedente.
+    if let Some(answer) = answer {
         if let Some((req, _)) = request.take() {
-            if let Err(e) = req
-                .res
-                .send(Response::Received(Bytes::from_iter(cmd.iter().copied())))
-            {
+            if let Err(e) = req.res.send(Response::Received(answer)) {
                 eprintln!("Response channel already closed for this request: {req:?} [{e}]");
             }
         }
     }
 
     // Notifichiamo eventuali sottoscrittori all'attuale Frame.
+    // I subscriber ricevono il comando completo (Cn compreso).
+    let bytes = Bytes::copy_from_slice(cmd);
     subscribers.retain(|key, subs| {
         if key.is_in(&frame) {
-            subs.retain(|s| s.sub.send(Bytes::from_iter(cmd.iter().copied())).is_ok());
+            subs.retain(|s| s.sub.send(bytes.clone()).is_ok());
         }
         !subs.is_empty()
     });

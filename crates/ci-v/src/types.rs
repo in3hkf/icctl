@@ -69,8 +69,8 @@ impl Response for TransceiverId {
     fn response(payload: &[u8]) -> Result<Self, Self::Error> {
         let length = payload.len();
         // println!("Response payload: {payload:X?}");
-        // Response payload: [19, 0, A4]
-        if length != 3 {
+        // Response payload: [A4]
+        if length != 1 {
             return Err(Error::Length(length));
         }
         let tid = payload[length - 1];
@@ -106,6 +106,19 @@ impl Deref for Bytes {
     /// Accesso in sola lettura ai byte codificati.
     fn deref(&self) -> &[u8] {
         &self.0
+    }
+}
+
+impl Bytes {
+    /// Copia i byte della slice in un nuovo `Bytes`.
+    pub fn copy_from_slice(data: &[u8]) -> Self {
+        Bytes(data.to_vec())
+    }
+}
+
+impl From<&[u8]> for Bytes {
+    fn from(data: &[u8]) -> Self {
+        Bytes::copy_from_slice(data)
     }
 }
 

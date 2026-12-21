@@ -2,13 +2,22 @@ use std::convert::Infallible;
 
 use ci_v::{
     Bytes,
-    command::{self, Command, Response},
+    command::{
+        self, Command, Response,
+        format::{self, Format, ReadError, Reader},
+    },
 };
 use thiserror::Error;
+use tools::bcd::{Bcd, compose};
 
 use crate::{
     Ic705,
-    commands::formats::{Channel, ChannelError, ChannelGroup, ChannelGroupError, ChannelType},
+    commands::{
+        MemoryContentError::GroupAndChannel,
+        formats::{
+            CallChannelError, Channel, ChannelError, ChannelGroup, ChannelGroupError, ChannelType,
+        },
+    },
 };
 
 pub fn read_memory() -> ReadContent<Empty> {
@@ -38,6 +47,63 @@ impl ReadContent<Empty> {
 pub struct WithGroupAndChannel {
     group: ChannelGroup,
     channel: Channel,
+}
+#[derive(Debug, Error)]
+pub enum WithGroupAndChannelError {
+    #[error("Group and Channel decoding error: {0}")]
+    Reader(#[from] ReadError),
+    #[error("Group error: {0}")]
+    Group(String),
+    #[error("Channel error: {0}")]
+    Channel(String),
+    #[error("Group error: {0}")]
+    ChannelGroup(#[from] ChannelGroupError),
+    #[error("Call Channel error: {0}")]
+    CallChannel(#[from] CallChannelError),
+    #[error("Channel number error: {0}")]
+    ChannelNumber(#[from] ChannelError),
+}
+
+impl Format for WithGroupAndChannel {
+    type Error = WithGroupAndChannelError;
+
+    fn decode(r: &mut format::Reader<'_>) -> Result<Self, Self::Error> {
+        // leggiamo i due byte del gruppo
+        let group = match compose(r.bcd_slice(2)?.into_iter()) {
+            n @ 0..=100 => ChannelGroup::group(n as u8)?,
+            n @ _ => {
+                return Err(WithGroupAndChannelError::Group(format!(
+                    "Group value: {n} not valid"
+                )));
+            }
+        };
+
+        // leggiamo i due byte del canale
+        let channel = match (group.is_call_group(), compose(r.bcd_slice(2)?.into_iter())) {
+            (true, n @ 0..=3) => Channel::call(n as u8)?,
+            (true, n @ _) => {
+                return Err(WithGroupAndChannelError::Channel(format!(
+                    "Call Channel number value: {n} not valid"
+                )));
+            }
+            (false, n @ 0..=99) => Channel::channel(n as u8)?,
+            (false, n @ _) => {
+                return Err(WithGroupAndChannelError::Channel(format!(
+                    "Channel number value: {n} not valid"
+                )));
+            }
+        };
+
+        Ok(WithGroupAndChannel { group, channel })
+    }
+
+    fn encode(&self) -> ci_v::Bytes {
+        let mut v = Vec::with_capacity(4);
+        v.append(&mut self.group.to_bcd());
+        v.append(&mut self.channel.to_bcd());
+
+        Bytes::from_iter(v)
+    }
 }
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -93,21 +159,46 @@ impl Command<Ic705> for ReadContent<WithGroupAndChannel> {
     fn encode(&mut self) -> Bytes {
         command::Encoder::with_cn(Self::Cn)
             .sc(Self::Sc)
-            .format(&self.0.group.to_bcd())
-            .format(&self.0.channel.to_bcd())
+            .formats(&self.0)
             .encode()
     }
 }
 
 #[derive(Debug)]
-pub struct MemoryContent;
+pub struct Slot(Vec<Bcd>);
+
+#[derive(Debug)]
+pub struct MemoryContent {
+    pub group_channel: WithGroupAndChannel,
+    pub rx: Slot,
+    pub tx: Slot,
+    pub name: String,
+}
+
+#[derive(Debug, Error)]
+pub enum MemoryContentError {
+    #[error("Reader error: {0}")]
+    Reader(#[from] ReadError),
+    #[error("Group and Channel decoding error: {0}")]
+    GroupAndChannel(#[from] WithGroupAndChannelError),
+}
 
 impl Response for MemoryContent {
-    type Error = Infallible;
+    type Error = MemoryContentError;
 
     fn response(payload: &[u8]) -> Result<Self, Self::Error> {
-        println!("ReadContent Response payload: {payload:X?}");
-        println!("payload length: {}", payload.len());
-        Ok(MemoryContent)
+        // println!("ReadContent Response payload: {payload:X?}");
+        // println!("payload length: {}", payload.len());
+        let mut r = Reader::new(payload);
+        let group_channel = r.read::<WithGroupAndChannel>()?;
+        let rx = Slot(r.bcd_slice(46)?);
+        let tx = Slot(r.bcd_slice(46)?);
+        let name = String::from(r.text(16)?);
+        Ok(MemoryContent {
+            group_channel,
+            rx,
+            tx,
+            name,
+        })
     }
 }

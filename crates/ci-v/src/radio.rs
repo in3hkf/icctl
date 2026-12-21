@@ -10,7 +10,7 @@ use thiserror::Error;
 use crate::{
     command::{Command, Response},
     connector::Connector,
-    controller::{self, Control, Controller, ControllerError, Request, controller},
+    controller::{self, Answer, Control, Controller, ControllerError, Request, controller},
     radio::addressing::Addressing,
     types::Address,
 };
@@ -163,13 +163,18 @@ impl<R: Response> RadioRequest<R> {
                             eprintln!("Timeout received from controller...");
                             continue;
                         }
-                        controller::Response::Received(bytes) => match R::response(&bytes) {
-                            Ok(response) => {
-                                exec(response);
-                                return;
+                        controller::Response::Received(Answer::Data(bytes)) => {
+                            match R::response(&bytes) {
+                                Ok(response) => {
+                                    exec(response);
+                                    return;
+                                }
+                                Err(e) => eprintln!("Oops! Error {e}"),
                             }
-                            Err(e) => eprintln!("Oops! Error {e}"),
-                        },
+                        }
+                        // TODO! Sistemare sto casino! Va modificato il trait Response?!
+                        controller::Response::Received(Answer::Ok) => println!("Ok received"),
+                        controller::Response::Received(Answer::Ng) => println!("NG received"),
                     },
                     Err(e) => {
                         eprintln!("Receiving response from controller reports: {e}");

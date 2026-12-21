@@ -1,4 +1,4 @@
-use crate::{radio::Model, types::Bytes};
+use crate::{command::format::Format, radio::Model, types::Bytes};
 
 pub mod format;
 
@@ -103,6 +103,13 @@ impl WithCn {
         WithData(self.0)
     }
 
+    /// Aggiunge il primo `format` o i primi `formats` del campo `Data` da un
+    /// implementatore di Format.
+    pub fn formats<T: Format>(mut self, f: &T) -> WithData {
+        self.0.extend_from_slice(&f.encode());
+        WithData(self.0)
+    }
+
     /// Termina la codifica di un comando composto dal solo `Cn`.
     pub fn encode(self) -> Bytes {
         Bytes::from_iter(self.0)
@@ -113,6 +120,13 @@ impl WithSc {
     /// Aggiunge il primo `format` del campo `Data`.
     pub fn format(mut self, f: &[u8]) -> WithData {
         self.0.extend_from_slice(f);
+        WithData(self.0)
+    }
+
+    /// Aggiunge il `format` o i `formats` del campo `Data` da un implementatore
+    /// di Format.
+    pub fn formats<T: Format>(mut self, f: &T) -> WithData {
+        self.0.extend_from_slice(&f.encode());
         WithData(self.0)
     }
 
@@ -130,6 +144,13 @@ impl WithData {
     pub fn format(mut self, f: &[u8]) -> Self {
         self.0.extend_from_slice(f);
         self
+    }
+
+    /// Aggiunge il `format` o i `formats` del campo `Data` da un implementatore
+    /// di Format.
+    pub fn formats<T: Format>(mut self, f: &T) -> WithData {
+        self.0.extend_from_slice(&f.encode());
+        WithData(self.0)
     }
 
     /// Termina la codifica di un comando completo `Cn + Sc? + Data`.
