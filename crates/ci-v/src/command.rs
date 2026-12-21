@@ -1,5 +1,7 @@
 use crate::{radio::Model, types::Bytes};
 
+pub mod format;
+
 pub const NG: u8 = 0xFA;
 pub const OK: u8 = 0xFB;
 pub const EVENT_FREQ: u8 = 0x00;

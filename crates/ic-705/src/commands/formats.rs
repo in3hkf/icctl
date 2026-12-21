@@ -35,10 +35,15 @@ impl ChannelGroup {
 
     pub fn to_bcd(&self) -> Vec<u8> {
         if self.is_call_group() {
-            return self.0.to_bcd_be();
+            return vec![0x01, 0x00];
         }
 
-        let mut gr = self.0.to_bcd_be();
+        let Some(bcd_value) = Bcd::new(self.0) else {
+            panic!(
+                "La costruzione del Memory Channel group non ha rispettato l'invariante 0 < ch < 99"
+            );
+        };
+        let mut gr = vec![bcd_value.byte()];
         gr.insert(0, 0x00);
 
         gr
@@ -75,7 +80,7 @@ impl Channel {
     /// ritorna l'errore `ChannelError`.
     pub fn channel(channel: u8) -> Result<Self, ChannelError> {
         match channel {
-            n @ _ if n <= 100 => Ok(Self(ChannelType::NoCall(n))),
+            n @ _ if n <= 99 => Ok(Self(ChannelType::NoCall(n))),
             m @ _ => Err(ChannelError(m)),
         }
     }
@@ -104,21 +109,17 @@ impl Channel {
     }
 
     pub fn to_bcd(&self) -> Vec<u8> {
-        match self.0 {
-            ChannelType::Call(c) => {
-                let mut ch = c.to_bcd_be();
-                if ch.len() == 1 {
-                    ch.insert(0, 0x00);
-                }
-                ch
-            }
-            ChannelType::NoCall(c) => {
-                let mut ch = c.to_bcd_be();
-                if ch.len() == 1 {
-                    ch.insert(0, 0x00);
-                }
-                ch
-            }
-        }
+        let c = match self.0 {
+            ChannelType::Call(c) => c,
+            ChannelType::NoCall(c) => c,
+        };
+
+        let Some(bcd_value) = Bcd::new(c) else {
+            panic!(
+                "La costruzione del Memory Channel number non ha rispettato l'invariante 0 < ch <= 99"
+            )
+        };
+
+        vec![0x00, bcd_value.byte()]
     }
 }
