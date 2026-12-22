@@ -18,7 +18,7 @@ impl<M: Model> Command<M> for ReadTransceiverID {
 
     const N: usize = 2;
 
-    type Response = TransceiverId;
+    type ResponseDataArea = TransceiverId;
 
     fn encode(&mut self) -> Bytes {
         command::Encoder::with_cn(<Self as Command<M>>::Cn)

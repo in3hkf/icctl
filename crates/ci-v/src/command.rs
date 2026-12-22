@@ -7,18 +7,20 @@ pub const OK: u8 = 0xFB;
 pub const EVENT_FREQ: u8 = 0x00;
 pub const EVENT_MODE: u8 = 0x01;
 
-/// Response rappresenta la risposta ottenuta dai comandi del protocollo CI-V.
+/// DataAreaDecoder permette di decodificare la Data area ottenuta in risposta
+/// dai comandi del protocollo CI-V che prevedono dati come risposta.
 /// Esistono comandi che rispondono con un messaggio che è una versione, anche,
 /// estesa del comando inviato come, ad esempio, i comandi di Read di uno degli
 /// stati o configurazioni della radio. Oppure, la risposta può essere un Ack,
-/// che può assumero solo due forme OK o NG (No Good).
-pub trait Response: Sized + std::fmt::Debug {
-    /// Error che può accadere nella decodifica della risposta.
+/// che può assumero solo due forme OK o NG (No Good). L'Ack però non prevede
+/// la presenza di Data area.
+pub trait DataAreaDecoder: Sized + std::fmt::Debug {
+    /// Error che può accadere nella decodifica della Data are presente nella risposta.
     type Error: std::error::Error;
 
-    /// response esegue la decodifica da una sequenza di byte e, se non si verificano
-    /// errori, restituisce un'istanza di Response.
-    fn response(payload: &[u8]) -> Result<Self, Self::Error>;
+    /// decode esegue la decodifica da una sequenza di byte e, se non si verificano
+    /// errori, restituisce un'istanza di Data area prevista dal rispettivo comando.
+    fn decode(payload: &[u8]) -> Result<Self, Self::Error>;
 }
 
 /// Command è uno dei possibili comandi del protocollo CI-V delle radio Icom.
@@ -38,20 +40,20 @@ pub trait Command<M: Model>: Sized + std::fmt::Debug {
     /// un buffer.
     const N: usize;
 
-    /// Response definisce il tipo di risposta che viene ottenuta dalla richiesta
-    /// di questo comando.
-    type Response: Response;
+    /// ResponseDataArea definisce il tipo di `Data area` presente nella risposta
+    /// che viene ottenuta dalla richiesta di questo comando.
+    type ResponseDataArea: DataAreaDecoder;
 
     /// encode esegue la codifica del comando come sequenza di byte utile al invio,
     /// come richiesta alla radio, al driver.
     /// Tale sequenza di bytes codifica un comando CI-V che contiene Cn ed,
-    /// eventualmente, Sc e Data nei comandi che fanno uso di tali valori.
+    /// eventualmente, Sc e Data area nei comandi che fanno uso di tali valori.
     fn encode(&mut self) -> Bytes;
 }
 
 /// Si crea una versione codificata di un comando con [`Encoder::with_cn`], che
 /// richiede il comando `Cn`, e poi si concatenano nell'ordine corretto i campi
-/// opzionali `Sc` e i `format` che compongono `Data`.
+/// opzionali `Sc` e i `format` che compongono `Data area`.
 ///
 /// ```ignore
 /// let bytes = Encoder::with_cn(0x1A)

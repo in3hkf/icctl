@@ -4,7 +4,7 @@ use std::{fmt::UpperHex, ops::Deref};
 use ci_v_link::frame;
 use thiserror::Error;
 
-use crate::command::Response;
+use crate::command::DataAreaDecoder;
 
 /// Address è il byte identificativo di una radio Icom o del Controller.
 /// Ogni radio ha un valore preimpostato che può essere cambiato mediante i menù
@@ -63,10 +63,10 @@ pub enum Error {
     Length(usize),
 }
 
-impl Response for TransceiverId {
+impl DataAreaDecoder for TransceiverId {
     type Error = Error;
 
-    fn response(payload: &[u8]) -> Result<Self, Self::Error> {
+    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
         let length = payload.len();
         // println!("Response payload: {payload:X?}");
         // Response payload: [A4]

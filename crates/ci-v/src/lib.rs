@@ -1,6 +1,6 @@
 pub mod command;
 pub mod connector;
-pub mod controller;
+pub(crate) mod controller;
 pub mod radio;
 mod types;
 

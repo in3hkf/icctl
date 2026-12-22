@@ -8,7 +8,7 @@ use ci_v_link::driver::Driver;
 use thiserror::Error;
 
 use crate::{
-    command::{Command, Response},
+    command::{Command, DataAreaDecoder},
     connector::Connector,
     controller::{self, Answer, Control, Controller, ControllerError, Request, controller},
     radio::addressing::Addressing,
@@ -34,7 +34,7 @@ pub trait Model {
 }
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Error<D: Driver, R: Response> {
+pub enum Error<D: Driver, R: DataAreaDecoder> {
     #[error("Driver error: {0}")]
     Driver(D::Error),
 
@@ -119,7 +119,7 @@ impl<M: Model> ControlledRadio<M> {
     pub fn request<C: Command<M>>(
         &self,
         mut command: C,
-    ) -> Result<RadioRequest<C::Response>, ControllerError> {
+    ) -> Result<RadioRequest<C::ResponseDataArea>, ControllerError> {
         let (s, r) = channel::<controller::Response>();
         let req = Request {
             cn: C::Cn,
@@ -132,7 +132,7 @@ impl<M: Model> ControlledRadio<M> {
 
         Ok(RadioRequest {
             receiver: r,
-            response: PhantomData,
+            dad: PhantomData,
         })
     }
 }
@@ -140,17 +140,14 @@ impl<M: Model> ControlledRadio<M> {
 // Forse RadioRequest potrebbe avere anche un generico Mode che permette
 // di differenziare come va gestito il receiver e di conseguenza quale
 // API si preferisce usare di caso in caso.
-pub struct RadioRequest<R: Response> {
+pub struct RadioRequest<D: DataAreaDecoder> {
     receiver: Receiver<controller::Response>,
-    response: PhantomData<R>,
+    dad: PhantomData<D>,
 }
 
-impl<R: Response> RadioRequest<R> {
-    pub fn on_response<F: FnOnce(R) + Send + 'static>(self, exec: F) {
-        let RadioRequest {
-            receiver,
-            response: _,
-        } = self;
+impl<D: DataAreaDecoder> RadioRequest<D> {
+    pub fn on_response<F: FnOnce(D) + Send + 'static>(self, exec: F) {
+        let RadioRequest { receiver, dad: _ } = self;
 
         thread::spawn(move || {
             loop {
@@ -164,7 +161,7 @@ impl<R: Response> RadioRequest<R> {
                             continue;
                         }
                         controller::Response::Received(Answer::Data(bytes)) => {
-                            match R::response(&bytes) {
+                            match D::decode(&bytes) {
                                 Ok(response) => {
                                     exec(response);
                                     return;

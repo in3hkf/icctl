@@ -3,7 +3,7 @@ use std::convert::Infallible;
 use ci_v::{
     Bytes,
     command::{
-        self, Command, Response,
+        self, Command, DataAreaDecoder,
         format::{self, Format, ReadError, Reader},
     },
 };
@@ -154,7 +154,7 @@ impl Command<Ic705> for ReadContent<WithGroupAndChannel> {
 
     const N: usize = 6;
 
-    type Response = MemoryContent;
+    type ResponseDataArea = MemoryContent;
 
     fn encode(&mut self) -> Bytes {
         command::Encoder::with_cn(Self::Cn)
@@ -183,10 +183,10 @@ pub enum MemoryContentError {
     GroupAndChannel(#[from] WithGroupAndChannelError),
 }
 
-impl Response for MemoryContent {
+impl DataAreaDecoder for MemoryContent {
     type Error = MemoryContentError;
 
-    fn response(payload: &[u8]) -> Result<Self, Self::Error> {
+    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
         // println!("ReadContent Response payload: {payload:X?}");
         // println!("payload length: {}", payload.len());
         let mut r = Reader::new(payload);
