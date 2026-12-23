@@ -91,7 +91,7 @@ pub(crate) enum Control {
     Reports(Report),
 }
 
-#[derive(Debug, Error)]
+#[derive(Clone, Debug, Error)]
 pub(crate) enum ControllerExitState {
     #[error("Connector error: {0}")]
     ConnectorError(String),
@@ -158,12 +158,12 @@ pub struct ControllerError {
 }
 
 impl Controller {
-    // add_control: valutare se ha senso cambiare...
-    pub(crate) fn add_control(&self, control: Control) -> Result<(), ControllerError> {
-        if self.handle.is_finished() {
+    pub(crate) fn add_control(&mut self, control: Control) -> Result<(), ControllerError> {
+        self.state.check();
+        if let ControllerState::Terminated(e) = &self.state {
             return Err(ControllerError {
                 control: Some(control),
-                source: ControllerExitState::ControllerTerminated,
+                source: e.clone(),
             });
         }
         match self.sender.send(control) {
@@ -172,14 +172,6 @@ impl Controller {
                 control: Some(e.0),
                 source: ControllerExitState::ControlChClosed,
             }),
-        }
-    }
-
-    // Non mi piace questo metodo: per fortuna è solo interno :D
-    pub(crate) fn get_state(self) -> Result<Self, ControllerError> {
-        if self.handle.is_finished() {
-        } else {
-            Ok(self)
         }
     }
 }
@@ -304,7 +296,10 @@ where
         }
     });
 
-    Controller { sender: tx, handle }
+    Controller {
+        sender: tx,
+        state: ControllerState::with(handle),
+    }
 }
 
 pub(crate) fn frame_handler<F: Frame>(

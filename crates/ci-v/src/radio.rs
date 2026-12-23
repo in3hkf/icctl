@@ -121,7 +121,7 @@ pub struct ControlledRadio<M> {
 
 impl<M: Model> ControlledRadio<M> {
     pub fn request<C: Command<M>>(
-        &self,
+        &mut self,
         mut command: C,
     ) -> Result<RadioRequest<C::ResponseDataArea>, ControllerError> {
         let (s, r) = channel::<controller::Response>();
