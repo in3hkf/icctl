@@ -14,6 +14,7 @@ use thiserror::Error;
 use crate::{
     FrameBuilder,
     connector::Connector,
+    controller::ControllerState::Terminated,
     radio::{Model, Radio},
     types::{Address, Bytes},
 };
@@ -100,11 +101,52 @@ pub(crate) enum ControllerExitState {
     DriverError(String),
     #[error("Controller thread terminated")]
     ControllerTerminated,
+    #[error("Other error: {0}")]
+    Other(String),
 }
 
 pub(crate) struct Controller {
     sender: Sender<Control>,
-    handle: JoinHandle<ControllerExitState>,
+    state: ControllerState,
+}
+
+pub(crate) enum ControllerState {
+    Active(Option<JoinHandle<ControllerExitState>>),
+    Terminated(ControllerExitState),
+}
+
+impl ControllerState {
+    pub(crate) fn with(handle: JoinHandle<ControllerExitState>) -> Self {
+        ControllerState::Active(Some(handle))
+    }
+
+    pub(crate) fn check(&mut self) {
+        if let ControllerState::Active(option_join_handle) = self {
+            let is_finished = if let Some(join_handle) = option_join_handle {
+                join_handle.is_finished()
+            } else {
+                // in questo caso option_join_handle è None e l'invariante
+                // dovrebbe essere che Active non può mai contenere None,
+                // quindi dovrei mettere panic!() al momento forzo false!
+                false
+            };
+
+            if is_finished {
+                if let Some(join_handle) = option_join_handle.take() {
+                    match join_handle.join() {
+                        Ok(state) => {
+                            *self = ControllerState::Terminated(state);
+                        }
+                        Err(e) => {
+                            *self = ControllerState::Terminated(ControllerExitState::Other(
+                                format!("{e:?}"),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -134,20 +176,8 @@ impl Controller {
     }
 
     // Non mi piace questo metodo: per fortuna è solo interno :D
-    pub(crate) fn exit_state(self) -> Result<Self, ControllerError> {
+    pub(crate) fn get_state(self) -> Result<Self, ControllerError> {
         if self.handle.is_finished() {
-            match self.handle.join() {
-                Ok(state) => {
-                    return Err(ControllerError {
-                        control: None,
-                        source: state,
-                    });
-                }
-                Err(e) => Err(ControllerError {
-                    control: None,
-                    source: ControllerExitState::ControllerTerminated,
-                }),
-            }
         } else {
             Ok(self)
         }
