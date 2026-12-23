@@ -1,13 +1,49 @@
+use std::any::TypeId;
+use std::fmt::Debug;
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use all_model::commands::read_transceiver_id;
-use ci_v::radio::Radio;
+use ci_v::TransceiverId;
+use ci_v::radio::{Radio, RadioResponse, RadioResponseHandler};
 use drivers::usb::{UsbConnection, UsbPort};
 use ic_705::Ic705;
-use ic_705::commands::read_memory;
+use ic_705::commands::{MemoryContent, read_memory};
+
+struct ResponsePrinter<D> {
+    d: PhantomData<D>,
+}
+
+impl<D: Debug> ResponsePrinter<D> {
+    pub fn print(&self, response: RadioResponse<D>) {
+        match response {
+            RadioResponse::Timeout(msg) => println!("{msg}"),
+            RadioResponse::DataReceived(data) => println!("Data: {data:X?}"),
+            RadioResponse::OKReceived => println!("OK received"),
+            RadioResponse::NGReceived => println!("NG received"),
+            RadioResponse::Error(e) => println!("{e}"),
+        }
+    }
+}
+
+impl RadioResponseHandler for ResponsePrinter<TransceiverId> {
+    type Data = TransceiverId;
+
+    fn handling(&mut self, radio_response: RadioResponse<Self::Data>) {
+        self.print(radio_response);
+    }
+}
+
+impl RadioResponseHandler for ResponsePrinter<MemoryContent> {
+    type Data = MemoryContent;
+
+    fn handling(&mut self, radio_response: RadioResponse<Self::Data>) {
+        self.print(radio_response);
+    }
+}
 
 pub fn main() -> anyhow::Result<()> {
     let running = Arc::new(AtomicBool::new(true));
@@ -22,21 +58,15 @@ pub fn main() -> anyhow::Result<()> {
 
     ic705
         .request(read_transceiver_id())?
-        .on_response(|response| {
-            println!("{response}");
-        });
+        .receive_and(ResponsePrinter::<TransceiverId> { d: PhantomData });
 
     ic705
         .request(read_memory().group(1)?.channel(10)?)?
-        .on_response(|response| {
-            println!("Memory G1.C10: {response:?}");
-        });
+        .receive_and(ResponsePrinter::<MemoryContent> { d: PhantomData });
 
     ic705
         .request(read_memory().group(1)?.channel(11)?)?
-        .on_response(|response| {
-            println!("Memory G1.C11: {response:?}");
-        });
+        .receive_and(ResponsePrinter::<MemoryContent> { d: PhantomData });
 
     while running.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(100));

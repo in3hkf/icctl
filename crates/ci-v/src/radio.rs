@@ -8,7 +8,7 @@ use ci_v_link::driver::Driver;
 use thiserror::Error;
 
 use crate::{
-    command::{Command, DataAreaDecoder},
+    command::{Command, DataAreaDecoder, ResponseKind},
     connector::Connector,
     controller::{self, Answer, Control, Controller, ControllerError, Request, controller},
     radio::addressing::Addressing,
@@ -132,53 +132,66 @@ impl<M: Model> ControlledRadio<M> {
 
         Ok(RadioRequest {
             receiver: r,
+            response_kind: C::Response,
             dad: PhantomData,
         })
     }
 }
 
-// Forse RadioRequest potrebbe avere anche un generico Mode che permette
-// di differenziare come va gestito il receiver e di conseguenza quale
-// API si preferisce usare di caso in caso.
 pub struct RadioRequest<D: DataAreaDecoder> {
     receiver: Receiver<controller::Response>,
+    response_kind: ResponseKind,
     dad: PhantomData<D>,
 }
 
+#[derive(Debug)]
+pub enum RadioResponse<D> {
+    Timeout(String),
+    DataReceived(D),
+    OKReceived,
+    NGReceived,
+    Error(String),
+}
+
+pub trait RadioResponseHandler: Send + 'static {
+    type Data;
+
+    fn handling(&mut self, radio_response: RadioResponse<Self::Data>);
+}
+
 impl<D: DataAreaDecoder> RadioRequest<D> {
-    pub fn on_response<F: FnOnce(D) + Send + 'static>(self, exec: F) {
-        let RadioRequest { receiver, dad: _ } = self;
+    pub fn receive_and<H: RadioResponseHandler<Data = D>>(self, mut handler: H) {
+        let RadioRequest {
+            receiver,
+            response_kind: _,
+            dad: _,
+        } = self;
 
         thread::spawn(move || {
-            loop {
-                // Blocca il thread finché arriva un messaggio (o il Sender viene droppato)
-                // TODO! Vanno sistemati la gestione degli errori e i tracciamenti con
-                // qualcosa di meglio... Intanto così per validare l'idea e il giro completo.
-                match receiver.recv() {
-                    Ok(res) => match res {
-                        controller::Response::Timeout => {
-                            eprintln!("Timeout received from controller...");
-                            continue;
-                        }
-                        controller::Response::Received(Answer::Data(bytes)) => {
-                            match D::decode(&bytes) {
-                                Ok(response) => {
-                                    exec(response);
-                                    return;
-                                }
-                                Err(e) => eprintln!("Oops! Error {e}"),
+            // Blocca il thread finché arriva un messaggio (o il Sender viene droppato)
+            let response = match receiver.recv() {
+                Ok(res) => match res {
+                    controller::Response::Timeout => {
+                        RadioResponse::Timeout(format!("Timeout on controller"))
+                    }
+                    controller::Response::Received(Answer::Data(bytes)) => {
+                        // Qui si può usare response_kind per capire se Data era attesa o meno.
+                        match D::decode(&bytes) {
+                            Ok(response) => RadioResponse::DataReceived(response),
+                            Err(e) => {
+                                RadioResponse::Error(format!("Radio Response decoder reports: {e}"))
                             }
                         }
-                        // TODO! Sistemare sto casino! Va modificato il trait Response?!
-                        controller::Response::Received(Answer::Ok) => println!("Ok received"),
-                        controller::Response::Received(Answer::Ng) => println!("NG received"),
-                    },
-                    Err(e) => {
-                        eprintln!("Receiving response from controller reports: {e}");
-                        return;
                     }
+                    controller::Response::Received(Answer::Ok) => RadioResponse::OKReceived,
+                    controller::Response::Received(Answer::Ng) => RadioResponse::NGReceived,
+                },
+                Err(e) => {
+                    RadioResponse::Error(format!("Receiving response from controller reports: {e}"))
                 }
-            }
+            };
+
+            handler.handling(response);
         });
     }
 }
