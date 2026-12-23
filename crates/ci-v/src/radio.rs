@@ -108,6 +108,10 @@ impl<M: Model> Radio<M> {
 /// `ControlledRadio` avvengono tutte le interazioni con la radio: si possono
 /// inviare richieste di comandi, sottoscriversi ad eventi e risposte di comandi
 /// di interesse.
+/// TODO! Controller ha un JoinHandle legato al thread del controller. Va aggiunta
+/// la verifica dello stato del handle per capire la salute del thread di controllo.
+/// Attualmente c'è la funzione exit_state, ma non mi piace molto: la funzione join
+/// consuma JoinHandel...
 pub struct ControlledRadio<M> {
     controller: Controller,
     // TODO! Potrebbe essere utile avere Model: Copy ?

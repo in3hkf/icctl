@@ -10,6 +10,5 @@ license-file.workspace = true
 
 [dependencies]
 thiserror = { version = "2.0.21", default-features = false }
-ctrlc = { version = "3", optional = true }
 ci-v-link = { version = "0.1", path = "../ci-v-link" }
 tools = { version = "0.1", path = "../tools" }

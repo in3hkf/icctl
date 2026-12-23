@@ -16,6 +16,10 @@ pub fn main() -> anyhow::Result<()> {
 
     let mut ic705 = Radio::with_model(Ic705).connect(UsbConnection::default());
 
+    // Questo sleep basta a garatire che lo spawn in controller possa riuscire
+    // a connettersi con la radio e nel caso a terminare.
+    thread::sleep(Duration::from_millis(100));
+
     ic705
         .request(read_transceiver_id())?
         .on_response(|response| {
