@@ -3,7 +3,7 @@ use std::convert::Infallible;
 use ci_v::{
     Bytes,
     command::{
-        self, Command, DataAreaDecoder,
+        self, Command, DataAreaDecoder, ResponseKind,
         format::{self, Format, ReadError, Reader},
     },
 };
@@ -153,6 +153,8 @@ impl Command<Ic705> for ReadContent<WithGroupAndChannel> {
     const Sc: &'static [u8] = &[0x00];
 
     const N: usize = 6;
+
+    const Response: ResponseKind = ResponseKind::Data;
 
     type ResponseDataArea = MemoryContent;
 

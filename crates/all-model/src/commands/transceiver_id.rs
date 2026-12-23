@@ -1,6 +1,6 @@
 use ci_v::{
     Bytes, TransceiverId,
-    command::{self, Command},
+    command::{self, Command, ResponseKind},
     radio::Model,
 };
 
@@ -17,6 +17,8 @@ impl<M: Model> Command<M> for ReadTransceiverID {
     const Sc: &'static [u8] = &[0x0];
 
     const N: usize = 2;
+
+    const Response: ResponseKind = ResponseKind::Data;
 
     type ResponseDataArea = TransceiverId;
 

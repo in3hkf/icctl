@@ -23,6 +23,16 @@ pub trait DataAreaDecoder: Sized + std::fmt::Debug {
     fn decode(payload: &[u8]) -> Result<Self, Self::Error>;
 }
 
+/// ResponseKind indica quale tipologia di risposta positiva è ammessa dal comando.
+/// Le possibili varianti sono:
+///   * Ok, nel caso un comando non risponda con una Data area ma solo con un Ack.
+///   * Data, nel caso un comando risponda con una Data area. In questo caso NG è
+///     sempre possibile.
+pub enum ResponseKind {
+    Ok,
+    Data,
+}
+
 /// Command è uno dei possibili comandi del protocollo CI-V delle radio Icom.
 /// Model permette di definire per quale modello di radio tale comando è
 /// implementato.
@@ -39,6 +49,10 @@ pub trait Command<M: Model>: Sized + std::fmt::Debug {
     /// N è la dimensione massima necessaria per serializzare tale comando in
     /// un buffer.
     const N: usize;
+
+    /// Response indica quale tipologia di risposta positiva arriva da tale comando.
+    #[allow(non_upper_case_globals)]
+    const Response: ResponseKind;
 
     /// ResponseDataArea definisce il tipo di `Data area` presente nella risposta
     /// che viene ottenuta dalla richiesta di questo comando.
