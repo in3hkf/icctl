@@ -1,4 +1,10 @@
-use crate::{command::format::Format, radio::Model, types::Bytes};
+use std::convert::Infallible;
+
+use crate::{
+    command::format::Format,
+    radio::{Model, RadioResponseHandler},
+    types::Bytes,
+};
 
 pub mod format;
 
@@ -172,5 +178,16 @@ impl WithData {
     /// Termina la codifica di un comando completo `Cn + Sc? + Data`.
     pub fn encode(self) -> Bytes {
         Bytes::from_iter(self.0)
+    }
+}
+
+#[derive(Debug)]
+pub struct NoDataArea {}
+
+impl DataAreaDecoder for NoDataArea {
+    type Error = Infallible;
+
+    fn decode(_payload: &[u8]) -> Result<Self, Self::Error> {
+        Ok(NoDataArea {})
     }
 }

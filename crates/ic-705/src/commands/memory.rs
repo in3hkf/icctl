@@ -1,5 +1,3 @@
-use std::convert::Infallible;
-
 use ci_v::{
     Bytes,
     command::{
@@ -12,11 +10,8 @@ use tools::bcd::{Bcd, compose};
 
 use crate::{
     Ic705,
-    commands::{
-        MemoryContentError::GroupAndChannel,
-        formats::{
-            CallChannelError, Channel, ChannelError, ChannelGroup, ChannelGroupError, ChannelType,
-        },
+    commands::formats::{
+        CallChannelError, Channel, ChannelError, ChannelGroup, ChannelGroupError, ChannelType,
     },
 };
 
@@ -189,8 +184,6 @@ impl DataAreaDecoder for MemoryContent {
     type Error = MemoryContentError;
 
     fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
-        // println!("ReadContent Response payload: {payload:X?}");
-        // println!("payload length: {}", payload.len());
         let mut r = Reader::new(payload);
         let group_channel = r.read::<WithGroupAndChannel>()?;
         let rx = Slot(r.bcd_slice(46)?);

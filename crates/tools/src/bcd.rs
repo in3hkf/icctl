@@ -50,6 +50,16 @@ impl TryFrom<u8> for Bcd {
     }
 }
 
+pub trait BcdSliceExt {
+    fn bytes(&self) -> impl Iterator<Item = u8> + '_;
+}
+
+impl BcdSliceExt for [Bcd] {
+    fn bytes(&self) -> impl Iterator<Item = u8> + '_ {
+        self.iter().map(|b| b.0)
+    }
+}
+
 /// Compone un valore da cifre BCD, dalla più significativa alla meno.
 pub fn compose(digits: impl IntoIterator<Item = Bcd>) -> u64 {
     digits
