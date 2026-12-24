@@ -16,6 +16,14 @@ impl Bcd {
         (v < 100).then(|| Bcd(((v / 10) << 4) | (v % 10)))
     }
 
+    /// Da valore 0..=99.
+    ///
+    /// # Attenzione genera un panic se `v >= 100`.
+    pub const fn from_valid(v: u8) -> Self {
+        assert!(v < 100, "valore BCD fuori range");
+        Bcd(((v / 10) << 4) | (v % 10))
+    }
+
     /// Da valore qualsiasi, tenendo solo le ultime due cifre.
     /// Totale: comodo in `encode`, dove si lavora con `% 100`.
     pub fn from_value(v: u64) -> Self {

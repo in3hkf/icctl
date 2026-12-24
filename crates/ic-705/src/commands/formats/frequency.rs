@@ -100,7 +100,7 @@ pub enum FrequencyDecodeError {
     Bcd(u8),
     #[error(transparent)]
     Range(#[from] OperatingFrequencyError),
-    #[error("Group and Channel decoding error: {0}")]
+    #[error("Operating Frequency decoding error: {0}")]
     Reader(#[from] ReadError),
 }
 

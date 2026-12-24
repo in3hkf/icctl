@@ -13,8 +13,9 @@ use ci_v::radio::{Radio, RadioResponse, RadioResponseHandler};
 use drivers::usb::{UsbConnection, UsbPort};
 use ic_705::Ic705;
 use ic_705::commands::{
-    MemoryContent, OperatingFrequency, SetOperatingFrequency, read_memory,
-    read_operating_frequency, set_operating_frequency,
+    FilterSetting, MemoryContent, Mode, OperatingFrequency, OperatingMode, SetOperatingFrequency,
+    read_memory, read_operating_frequency, read_operating_mode, set_operating_frequency,
+    set_operating_mode,
 };
 
 struct ResponsePrinter {}
@@ -69,6 +70,16 @@ pub fn main() -> anyhow::Result<()> {
 
     ic705
         .request(read_operating_frequency())?
+        .receive_and(ResponsePrinter {});
+
+    ic705
+        .request(set_operating_mode(
+            OperatingMode::with_mode(Mode::Lsb).change_filter(FilterSetting::Fil3),
+        ))?
+        .receive_and(ResponsePrinter {});
+
+    ic705
+        .request(read_operating_mode())?
         .receive_and(ResponsePrinter {});
 
     while running.load(Ordering::SeqCst) {
