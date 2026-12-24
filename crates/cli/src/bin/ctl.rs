@@ -13,12 +13,10 @@ use drivers::usb::{UsbConnection, UsbPort};
 use ic_705::Ic705;
 use ic_705::commands::{MemoryContent, read_memory};
 
-struct ResponsePrinter<D> {
-    d: PhantomData<D>,
-}
+struct ResponsePrinter {}
 
-impl<D: Debug> ResponsePrinter<D> {
-    pub fn print(&self, response: RadioResponse<D>) {
+impl ResponsePrinter {
+    pub fn print<D: Debug>(&self, response: RadioResponse<D>) {
         match response {
             RadioResponse::Timeout(msg) => println!("{msg}"),
             RadioResponse::DataReceived(data) => println!("Data: {data:X?}"),
@@ -29,18 +27,14 @@ impl<D: Debug> ResponsePrinter<D> {
     }
 }
 
-impl RadioResponseHandler for ResponsePrinter<TransceiverId> {
-    type Data = TransceiverId;
-
-    fn handling(&mut self, radio_response: RadioResponse<Self::Data>) {
+impl RadioResponseHandler<TransceiverId> for ResponsePrinter {
+    fn handling(&mut self, radio_response: RadioResponse<TransceiverId>) {
         self.print(radio_response);
     }
 }
 
-impl RadioResponseHandler for ResponsePrinter<MemoryContent> {
-    type Data = MemoryContent;
-
-    fn handling(&mut self, radio_response: RadioResponse<Self::Data>) {
+impl RadioResponseHandler<MemoryContent> for ResponsePrinter {
+    fn handling(&mut self, radio_response: RadioResponse<MemoryContent>) {
         self.print(radio_response);
     }
 }
@@ -58,15 +52,16 @@ pub fn main() -> anyhow::Result<()> {
 
     ic705
         .request(read_transceiver_id())?
-        .receive_and(ResponsePrinter::<TransceiverId> { d: PhantomData });
+        .wait_response()
+        .handling_with(ResponsePrinter {});
 
     ic705
         .request(read_memory().group(1)?.channel(10)?)?
-        .receive_and(ResponsePrinter::<MemoryContent> { d: PhantomData });
+        .receive_and(ResponsePrinter {});
 
     ic705
         .request(read_memory().group(1)?.channel(11)?)?
-        .receive_and(ResponsePrinter::<MemoryContent> { d: PhantomData });
+        .receive_and(ResponsePrinter {});
 
     while running.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(100));

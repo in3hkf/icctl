@@ -153,45 +153,65 @@ pub enum RadioResponse<D> {
     Error(String),
 }
 
-pub trait RadioResponseHandler: Send + 'static {
-    type Data;
+impl<D: DataAreaDecoder> RadioResponse<D> {
+    pub fn handling_with<H: RadioResponseHandler<D>>(self, mut handler: H) {
+        handler.handling(self);
+    }
+}
 
-    fn handling(&mut self, radio_response: RadioResponse<Self::Data>);
+/// RadioResponseHandler permette di gestire la risposta ottenuta dalla radio.
+pub trait RadioResponseHandler<Data: DataAreaDecoder>: Send + 'static {
+    fn handling(&mut self, radio_response: RadioResponse<Data>);
 }
 
 impl<D: DataAreaDecoder> RadioRequest<D> {
-    pub fn receive_and<H: RadioResponseHandler<Data = D>>(self, mut handler: H) {
+    pub fn receive_and<H: RadioResponseHandler<D>>(self, mut handler: H) {
         let RadioRequest {
             receiver,
-            response_kind: _,
+            response_kind,
             dad: _,
         } = self;
 
         thread::spawn(move || {
-            // Blocca il thread finché arriva un messaggio (o il Sender viene droppato)
-            let response = match receiver.recv() {
-                Ok(res) => match res {
-                    controller::Response::Timeout => {
-                        RadioResponse::Timeout(format!("Timeout on controller"))
-                    }
-                    controller::Response::Received(Answer::Data(bytes)) => {
-                        // Qui si può usare response_kind per capire se Data era attesa o meno.
-                        match D::decode(&bytes) {
-                            Ok(response) => RadioResponse::DataReceived(response),
-                            Err(e) => {
-                                RadioResponse::Error(format!("Radio Response decoder reports: {e}"))
-                            }
+            handler.handling(Self::receive(receiver, response_kind));
+        });
+    }
+
+    pub fn wait_response(self) -> RadioResponse<D> {
+        let RadioRequest {
+            receiver,
+            response_kind,
+            dad: _,
+        } = self;
+
+        // Blocca il thread finché arriva un messaggio (o il Sender viene droppato)
+        Self::receive(receiver, response_kind)
+    }
+
+    fn receive(
+        receiver: Receiver<controller::Response>,
+        _response_kind: ResponseKind,
+    ) -> RadioResponse<D> {
+        match receiver.recv() {
+            Ok(res) => match res {
+                controller::Response::Timeout => {
+                    RadioResponse::Timeout(format!("Timeout on controller"))
+                }
+                controller::Response::Received(Answer::Data(bytes)) => {
+                    // Qui si può usare response_kind per capire se Data era attesa o meno.
+                    match D::decode(&bytes) {
+                        Ok(response) => RadioResponse::DataReceived(response),
+                        Err(e) => {
+                            RadioResponse::Error(format!("Radio Response decoder reports: {e}"))
                         }
                     }
-                    controller::Response::Received(Answer::Ok) => RadioResponse::OKReceived,
-                    controller::Response::Received(Answer::Ng) => RadioResponse::NGReceived,
-                },
-                Err(e) => {
-                    RadioResponse::Error(format!("Receiving response from controller reports: {e}"))
                 }
-            };
-
-            handler.handling(response);
-        });
+                controller::Response::Received(Answer::Ok) => RadioResponse::OKReceived,
+                controller::Response::Received(Answer::Ng) => RadioResponse::NGReceived,
+            },
+            Err(e) => {
+                RadioResponse::Error(format!("Receiving response from controller reports: {e}"))
+            }
+        }
     }
 }
