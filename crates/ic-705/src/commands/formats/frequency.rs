@@ -339,7 +339,24 @@ impl Format for FrequencyBandEgde {
     }
 
     fn encode(&self) -> Bytes {
-        todo!()
+        let mut v: Vec<u8> = Vec::new();
+        if let Some(en) = &self.edge_number {
+            v.push(Bcd::from_valid(en.0).byte());
+        }
+        v.extend_from_slice(&self.lower_edge.encode());
+        v.push(0x2D);
+        v.extend_from_slice(&self.higher_edge.encode());
+
+        Bytes::from_iter(v)
+    }
+}
+
+impl DataAreaDecoder for FrequencyBandEgde {
+    type Error = FrequencyBandEdgeDecodeError;
+
+    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
+        let mut r = Reader::new(payload);
+        r.read()
     }
 }
 

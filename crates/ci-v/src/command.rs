@@ -1,10 +1,6 @@
 use std::convert::Infallible;
 
-use crate::{
-    command::format::Format,
-    radio::{Model, RadioResponseHandler},
-    types::Bytes,
-};
+use crate::{command::format::Format, radio::Model, types::Bytes};
 
 pub mod format;
 
