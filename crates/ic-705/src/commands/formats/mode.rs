@@ -9,7 +9,7 @@ use thiserror::Error;
 use tools::bcd::{Bcd, BcdSliceExt};
 
 /// Operating mode
-/// p. 18
+/// p. 17
 #[derive(Debug)]
 pub enum Mode {
     Lsb,
@@ -42,7 +42,7 @@ impl Mode {
 }
 
 /// Filter setting
-/// p. 18
+/// p. 17
 #[derive(Debug, Default)]
 pub enum FilterSetting {
     #[default]

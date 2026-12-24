@@ -9,7 +9,7 @@ use thiserror::Error;
 use tools::bcd::{self, Bcd, BcdSliceExt};
 
 /// Operating frequency
-/// p. 18
+/// p. 17
 #[derive(Debug)]
 pub struct OperatingFrequency(u64);
 
@@ -124,6 +124,222 @@ impl DataAreaDecoder for OperatingFrequency {
     fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
         let mut r = Reader::new(payload);
         r.read()
+    }
+}
+
+#[derive(Debug)]
+pub struct EdgeNumber(u8);
+
+#[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[error("Valid Edge number for IC-705 is in the range: 0-30. The value {0} is not valid.")]
+pub struct EdgeNumberError(u8);
+
+impl EdgeNumber {
+    pub fn new(number: u8) -> Result<Self, EdgeNumberError> {
+        if number > 30 {
+            return Err(EdgeNumberError(number));
+        }
+
+        Ok(EdgeNumber(number))
+    }
+}
+
+/// Band edge frequency settings
+/// p. 17.
+#[derive(Debug)]
+pub struct FrequencyBandEgde {
+    edge_number: Option<EdgeNumber>,
+    lower_edge: OperatingFrequency,
+    higher_edge: OperatingFrequency,
+}
+
+impl FrequencyBandEgde {
+    pub fn new() -> FrequencyBandEdgeBuilder<NoEdges> {
+        FrequencyBandEdgeBuilder {
+            edge_number: None,
+            mode: NoEdges {},
+        }
+    }
+}
+
+pub struct NoEdges {}
+
+pub struct WithLowerEdge(OperatingFrequency);
+pub struct WithHigherEdge(OperatingFrequency);
+
+pub struct WithTwoEdges {
+    lower: OperatingFrequency,
+    higher: OperatingFrequency,
+}
+
+pub struct FrequencyBandEdgeBuilder<Mode> {
+    edge_number: Option<EdgeNumber>,
+    mode: Mode,
+}
+
+impl FrequencyBandEdgeBuilder<NoEdges> {
+    pub fn edge_number(self, en: EdgeNumber) -> FrequencyBandEdgeBuilder<NoEdges> {
+        Self {
+            edge_number: Some(en),
+            ..self
+        }
+    }
+
+    pub fn lower_edge(self, lower: OperatingFrequency) -> FrequencyBandEdgeBuilder<WithLowerEdge> {
+        let FrequencyBandEdgeBuilder {
+            edge_number,
+            mode: _,
+        } = self;
+
+        FrequencyBandEdgeBuilder {
+            edge_number,
+            mode: WithLowerEdge(lower),
+        }
+    }
+
+    pub fn higher_edge(
+        self,
+        higher: OperatingFrequency,
+    ) -> FrequencyBandEdgeBuilder<WithHigherEdge> {
+        let FrequencyBandEdgeBuilder {
+            edge_number,
+            mode: _,
+        } = self;
+
+        FrequencyBandEdgeBuilder {
+            edge_number,
+            mode: WithHigherEdge(higher),
+        }
+    }
+}
+
+impl FrequencyBandEdgeBuilder<WithLowerEdge> {
+    pub fn edge_number(self, en: EdgeNumber) -> FrequencyBandEdgeBuilder<WithLowerEdge> {
+        let FrequencyBandEdgeBuilder {
+            edge_number: _,
+            mode,
+        } = self;
+
+        FrequencyBandEdgeBuilder {
+            edge_number: Some(en),
+            mode,
+        }
+    }
+
+    pub fn higher_edge(self, higher: OperatingFrequency) -> FrequencyBandEdgeBuilder<WithTwoEdges> {
+        let FrequencyBandEdgeBuilder { edge_number, mode } = self;
+
+        FrequencyBandEdgeBuilder {
+            edge_number,
+            mode: WithTwoEdges {
+                lower: mode.0,
+                higher: higher,
+            },
+        }
+    }
+}
+
+impl FrequencyBandEdgeBuilder<WithHigherEdge> {
+    pub fn edge_number(self, en: EdgeNumber) -> FrequencyBandEdgeBuilder<WithHigherEdge> {
+        let FrequencyBandEdgeBuilder {
+            edge_number: _,
+            mode,
+        } = self;
+
+        FrequencyBandEdgeBuilder {
+            edge_number: Some(en),
+            mode,
+        }
+    }
+
+    pub fn lower_edge(self, lower: OperatingFrequency) -> FrequencyBandEdgeBuilder<WithTwoEdges> {
+        let FrequencyBandEdgeBuilder { edge_number, mode } = self;
+
+        FrequencyBandEdgeBuilder {
+            edge_number,
+            mode: WithTwoEdges {
+                lower: lower,
+                higher: mode.0,
+            },
+        }
+    }
+}
+
+impl FrequencyBandEdgeBuilder<WithTwoEdges> {
+    pub fn edge_number(self, en: EdgeNumber) -> FrequencyBandEdgeBuilder<WithTwoEdges> {
+        let FrequencyBandEdgeBuilder {
+            edge_number: _,
+            mode,
+        } = self;
+
+        FrequencyBandEdgeBuilder {
+            edge_number: Some(en),
+            mode,
+        }
+    }
+
+    pub fn build(self) -> FrequencyBandEgde {
+        let FrequencyBandEdgeBuilder { edge_number, mode } = self;
+
+        FrequencyBandEgde {
+            edge_number,
+            lower_edge: mode.lower,
+            higher_edge: mode.higher,
+        }
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum FrequencyBandEdgeDecodeError {
+    #[error("invalid BCD byte: {0:#04x}")]
+    Bcd(u8),
+    #[error(transparent)]
+    EdgeNumber(#[from] EdgeNumberError),
+    #[error(transparent)]
+    FrequencyRange(#[from] OperatingFrequencyError),
+    #[error("Operating Frequency decoding error: {0}")]
+    Reader(#[from] ReadError),
+    #[error("Band edge format error: 0x2D not found in the first 7 bytes: {0:X?}")]
+    Format(Vec<u8>),
+    #[error(transparent)]
+    FrequencyDecode(#[from] FrequencyDecodeError),
+}
+
+impl Format for FrequencyBandEgde {
+    type Error = FrequencyBandEdgeDecodeError;
+
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
+        let look = r.peek_bytes(7)?;
+        match look.iter().position(|&b| b == 0x2D).unwrap_or(usize::MAX) {
+            6 => {
+                let lower = r.read::<OperatingFrequency>()?;
+                r.u8()?;
+                let higher = r.read::<OperatingFrequency>()?;
+
+                Ok(FrequencyBandEgde {
+                    edge_number: None,
+                    lower_edge: lower,
+                    higher_edge: higher,
+                })
+            }
+            7 => {
+                let en = EdgeNumber::new(r.u8()?)?;
+                let lower = r.read::<OperatingFrequency>()?;
+                r.u8()?;
+                let higher = r.read::<OperatingFrequency>()?;
+
+                Ok(FrequencyBandEgde {
+                    edge_number: Some(en),
+                    lower_edge: lower,
+                    higher_edge: higher,
+                })
+            }
+            _ => Err(FrequencyBandEdgeDecodeError::Format(look.into())),
+        }
+    }
+
+    fn encode(&self) -> Bytes {
+        todo!()
     }
 }
 
