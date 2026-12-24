@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use all_model::commands::read_transceiver_id;
 use ci_v::TransceiverId;
-use ci_v::command::NoDataArea;
+use ci_v::command::{DataAreaDecoder, NoDataArea};
 use ci_v::radio::{Radio, RadioResponse, RadioResponseHandler};
 use drivers::usb::{UsbConnection, UsbPort};
 use ic_705::Ic705;
@@ -29,38 +29,10 @@ impl ResponsePrinter {
             RadioResponse::Error(e) => println!("{e}"),
         }
     }
-
-    pub fn print_hex<D: Debug>(&self, response: RadioResponse<D>) {
-        match response {
-            RadioResponse::Timeout(msg) => println!("{msg}"),
-            RadioResponse::DataReceived(data) => println!("Data: {data:X?}"),
-            RadioResponse::OKReceived => println!("OK received"),
-            RadioResponse::NGReceived => println!("NG received"),
-            RadioResponse::Error(e) => println!("{e}"),
-        }
-    }
 }
 
-impl RadioResponseHandler<TransceiverId> for ResponsePrinter {
-    fn handling(&mut self, radio_response: RadioResponse<TransceiverId>) {
-        self.print_hex(radio_response);
-    }
-}
-
-impl RadioResponseHandler<MemoryContent> for ResponsePrinter {
-    fn handling(&mut self, radio_response: RadioResponse<MemoryContent>) {
-        self.print_hex(radio_response);
-    }
-}
-
-impl RadioResponseHandler<OperatingFrequency> for ResponsePrinter {
-    fn handling(&mut self, radio_response: RadioResponse<OperatingFrequency>) {
-        self.print(radio_response);
-    }
-}
-
-impl RadioResponseHandler<NoDataArea> for ResponsePrinter {
-    fn handling(&mut self, radio_response: RadioResponse<NoDataArea>) {
+impl<D: DataAreaDecoder> RadioResponseHandler<D> for ResponsePrinter {
+    fn handling(&mut self, radio_response: RadioResponse<D>) {
         self.print(radio_response);
     }
 }
