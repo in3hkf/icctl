@@ -14,7 +14,6 @@ use thiserror::Error;
 use crate::{
     FrameBuilder,
     connector::Connector,
-    controller::ControllerState::Terminated,
     radio::{Model, Radio},
     types::{Address, Bytes},
 };

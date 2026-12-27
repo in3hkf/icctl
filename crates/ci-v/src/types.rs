@@ -1,10 +1,8 @@
 use core::fmt::Display;
-use std::{fmt::UpperHex, ops::Deref};
+use std::ops::Deref;
 
 use ci_v_link::frame;
 use thiserror::Error;
-
-use crate::command::DataAreaDecoder;
 
 /// Address è il byte identificativo di una radio Icom o del Controller.
 /// Ogni radio ha un valore preimpostato che può essere cambiato mediante i menù
@@ -42,51 +40,6 @@ impl Address {
     /// Restituisce Address come u8.
     pub const fn get(&self) -> u8 {
         self.0
-    }
-}
-
-/// TransceiverId è il valore identificativo dello specifico modello di radio Icom.
-/// Tale valore, non modificabile dai menù della radio, è quello restituito dal
-/// comando CI-V 19 00.
-#[derive(Debug)]
-pub struct TransceiverId(pub u8);
-
-impl Display for TransceiverId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Transceiver ID: {:X}", self.0)
-    }
-}
-
-#[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Error {
-    #[error("Response with wrong length: {0}")]
-    Length(usize),
-}
-
-impl DataAreaDecoder for TransceiverId {
-    type Error = Error;
-
-    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
-        let length = payload.len();
-        // println!("Response payload: {payload:X?}");
-        // Response payload: [A4]
-        if length != 1 {
-            return Err(Error::Length(length));
-        }
-        let tid = payload[length - 1];
-        Ok(TransceiverId(tid))
-    }
-}
-
-impl TransceiverId {
-    pub const fn get(&self) -> u8 {
-        self.0
-    }
-}
-
-impl UpperHex for TransceiverId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:X}", self.0)
     }
 }
 

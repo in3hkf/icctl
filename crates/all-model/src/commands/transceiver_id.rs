@@ -1,8 +1,10 @@
 use ci_v::{
-    Bytes, TransceiverId,
-    command::{self, Command, ResponseKind},
+    Bytes,
+    command::{self, Command, ResponseKind, format::Reader},
     radio::Model,
 };
+
+use crate::commands::formats::TransceiverId;
 
 pub fn read_transceiver_id() -> ReadTransceiverID {
     ReadTransceiverID
@@ -22,9 +24,16 @@ impl<M: Model> Command<M> for ReadTransceiverID {
 
     type ResponseDataArea = TransceiverId;
 
-    fn encode(&mut self) -> Bytes {
-        command::Encoder::with_cn(<Self as Command<M>>::Cn)
-            .sc(<Self as Command<M>>::Sc)
-            .encode()
+    fn response_data(
+        &self,
+        payload: &[u8],
+    ) -> Result<Self::ResponseDataArea, <Self::ResponseDataArea as command::format::Format>::Error>
+    {
+        let mut r = Reader::new(payload);
+        r.read::<TransceiverId>()
+    }
+
+    fn request_data(&self) -> Option<Bytes> {
+        None
     }
 }

@@ -8,7 +8,8 @@ use crate::Bytes;
 /// che implementa questo trait.
 pub trait Format: Sized {
     /// Errore di decodifica; deve poter nascere da un errore di lettura.
-    type Error: std::error::Error + From<ReadError>;
+    type Error: std::error::Error;
+    // type Error: std::error::Error + From<ReadError>;
 
     fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error>;
     fn encode(&self) -> Bytes;

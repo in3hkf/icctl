@@ -8,7 +8,10 @@ use ci_v_link::driver::Driver;
 use thiserror::Error;
 
 use crate::{
-    command::{Command, DataAreaDecoder, ResponseKind},
+    command::{
+        Command, ResponseKind,
+        format::{Format, Reader},
+    },
     connector::Connector,
     controller::{self, Answer, Control, Controller, ControllerError, Request, controller},
     radio::addressing::Addressing,
@@ -34,7 +37,7 @@ pub trait Model {
 }
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Error<D: Driver, R: DataAreaDecoder> {
+pub enum Error<D: Driver, R: Format> {
     #[error("Driver error: {0}")]
     Driver(D::Error),
 
@@ -138,7 +141,7 @@ impl<M: Model> ControlledRadio<M> {
     }
 }
 
-pub struct RadioRequest<D: DataAreaDecoder> {
+pub struct RadioRequest<D: Format> {
     receiver: Receiver<controller::Response>,
     response_kind: ResponseKind,
     dad: PhantomData<D>,
@@ -153,18 +156,18 @@ pub enum RadioResponse<D> {
     Error(String),
 }
 
-impl<D: DataAreaDecoder> RadioResponse<D> {
+impl<D: Format> RadioResponse<D> {
     pub fn handling_with<H: RadioResponseHandler<D>>(self, mut handler: H) {
         handler.handling(self);
     }
 }
 
 /// RadioResponseHandler permette di gestire la risposta ottenuta dalla radio.
-pub trait RadioResponseHandler<Data: DataAreaDecoder>: Send + 'static {
+pub trait RadioResponseHandler<Data: Format>: Send + 'static {
     fn handling(&mut self, radio_response: RadioResponse<Data>);
 }
 
-impl<D: DataAreaDecoder> RadioRequest<D> {
+impl<D: Format> RadioRequest<D> {
     pub fn receive_and<H: RadioResponseHandler<D>>(self, mut handler: H) {
         let RadioRequest {
             receiver,
@@ -199,7 +202,7 @@ impl<D: DataAreaDecoder> RadioRequest<D> {
                 }
                 controller::Response::Received(Answer::Data(bytes)) => {
                     // Qui si può usare response_kind per capire se Data era attesa o meno.
-                    match D::decode(&bytes) {
+                    match D::decode(&mut Reader::new(&bytes)) {
                         Ok(response) => RadioResponse::DataReceived(response),
                         Err(e) => {
                             RadioResponse::Error(format!("Radio Response decoder reports: {e}"))

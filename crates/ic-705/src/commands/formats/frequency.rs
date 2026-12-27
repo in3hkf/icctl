@@ -1,9 +1,6 @@
 use ci_v::{
     Bytes,
-    command::{
-        DataAreaDecoder,
-        format::{Format, ReadError, Reader},
-    },
+    command::format::{Format, ReadError, Reader},
 };
 use thiserror::Error;
 use tools::bcd::{self, Bcd, BcdSliceExt};
@@ -115,15 +112,6 @@ impl Format for OperatingFrequency {
     fn encode(&self) -> ci_v::Bytes {
         let v: Vec<Bcd> = bcd::decompose(self.0, 5).collect();
         Bytes::from_iter(v.bytes())
-    }
-}
-
-impl DataAreaDecoder for OperatingFrequency {
-    type Error = FrequencyDecodeError;
-
-    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
-        let mut r = Reader::new(payload);
-        r.read()
     }
 }
 
@@ -348,15 +336,6 @@ impl Format for FrequencyBandEgde {
         v.extend_from_slice(&self.higher_edge.encode());
 
         Bytes::from_iter(v)
-    }
-}
-
-impl DataAreaDecoder for FrequencyBandEgde {
-    type Error = FrequencyBandEdgeDecodeError;
-
-    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
-        let mut r = Reader::new(payload);
-        r.read()
     }
 }
 

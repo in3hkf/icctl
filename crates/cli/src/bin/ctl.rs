@@ -1,21 +1,17 @@
-use std::any::TypeId;
 use std::fmt::Debug;
-use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use all_model::commands::read_transceiver_id;
-use ci_v::TransceiverId;
-use ci_v::command::{DataAreaDecoder, NoDataArea};
+use ci_v::command::format::Format;
 use ci_v::radio::{Radio, RadioResponse, RadioResponseHandler};
-use drivers::usb::{UsbConnection, UsbPort};
+use drivers::usb::UsbConnection;
 use ic_705::Ic705;
 use ic_705::commands::{
-    FilterSetting, MemoryContent, Mode, OperatingFrequency, OperatingMode, SetOperatingFrequency,
-    read_memory, read_operating_frequency, read_operating_mode, set_operating_frequency,
-    set_operating_mode,
+    FilterSetting, Mode, OperatingFrequency, OperatingMode, read_memory, read_operating_frequency,
+    read_operating_mode, set_operating_frequency, set_operating_mode,
 };
 
 struct ResponsePrinter {}
@@ -32,7 +28,7 @@ impl ResponsePrinter {
     }
 }
 
-impl<D: DataAreaDecoder> RadioResponseHandler<D> for ResponsePrinter {
+impl<D: Format + Debug> RadioResponseHandler<D> for ResponsePrinter {
     fn handling(&mut self, radio_response: RadioResponse<D>) {
         self.print(radio_response);
     }

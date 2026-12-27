@@ -1,9 +1,6 @@
 use ci_v::{
     Bytes,
-    command::{
-        DataAreaDecoder,
-        format::{Format, ReadError, Reader},
-    },
+    command::format::{Format, ReadError, Reader},
 };
 use thiserror::Error;
 use tools::bcd::{Bcd, BcdSliceExt};
@@ -119,14 +116,5 @@ impl Format for OperatingMode {
         let fil = Bcd::from_valid(self.1.as_u8());
 
         Bytes::from_iter(vec![mode, fil].bytes())
-    }
-}
-
-impl DataAreaDecoder for OperatingMode {
-    type Error = OperatingModeDecodeError;
-
-    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
-        let mut r = Reader::new(payload);
-        r.read()
     }
 }

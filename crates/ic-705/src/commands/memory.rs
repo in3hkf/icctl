@@ -1,7 +1,7 @@
 use ci_v::{
     Bytes,
     command::{
-        self, Command, DataAreaDecoder, ResponseKind,
+        Command, ResponseKind,
         format::{self, Format, ReadError, Reader},
     },
 };
@@ -43,6 +43,7 @@ pub struct WithGroupAndChannel {
     group: ChannelGroup,
     channel: Channel,
 }
+
 #[derive(Debug, Error)]
 pub enum WithGroupAndChannelError {
     #[error("Group and Channel decoding error: {0}")]
@@ -153,11 +154,8 @@ impl Command<Ic705> for ReadContent<WithGroupAndChannel> {
 
     type ResponseDataArea = MemoryContent;
 
-    fn encode(&mut self) -> Bytes {
-        command::Encoder::with_cn(Self::Cn)
-            .sc(Self::Sc)
-            .formats(&self.0)
-            .encode()
+    fn request_data(&self) -> Option<Bytes> {
+        Some(self.0.encode())
     }
 }
 
@@ -180,11 +178,10 @@ pub enum MemoryContentError {
     GroupAndChannel(#[from] WithGroupAndChannelError),
 }
 
-impl DataAreaDecoder for MemoryContent {
+impl Format for MemoryContent {
     type Error = MemoryContentError;
 
-    fn decode(payload: &[u8]) -> Result<Self, Self::Error> {
-        let mut r = Reader::new(payload);
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
         let group_channel = r.read::<WithGroupAndChannel>()?;
         let rx = Slot(r.bcd_slice(46)?);
         let tx = Slot(r.bcd_slice(46)?);
@@ -195,5 +192,31 @@ impl DataAreaDecoder for MemoryContent {
             tx,
             name,
         })
+    }
+
+    fn encode(&self) -> Bytes {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(&self.group_channel.encode());
+        // Slot ancora non implementa Format, e quindi al momento non posso
+        // usare encode... Quando Slot sarà Format andrà cambiata la seguente
+        // implementazione.
+        v.extend_from_slice(
+            self.rx
+                .0
+                .iter()
+                .map(|b| b.byte())
+                .collect::<Vec<u8>>()
+                .as_slice(),
+        );
+        v.extend_from_slice(
+            self.tx
+                .0
+                .iter()
+                .map(|b| b.byte())
+                .collect::<Vec<u8>>()
+                .as_slice(),
+        );
+        v.extend_from_slice(self.name.as_bytes());
+        Bytes::from_iter(v)
     }
 }

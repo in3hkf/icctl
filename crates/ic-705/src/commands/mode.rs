@@ -1,4 +1,4 @@
-use ci_v::command::{self, Command, NoDataArea, ResponseKind};
+use ci_v::command::{Command, NoDataArea, ResponseKind, format::Format};
 
 use crate::Ic705;
 
@@ -25,10 +25,6 @@ impl Command<Ic705> for ReadOperatingMode {
     const Response: ResponseKind = ResponseKind::Data;
 
     type ResponseDataArea = OperatingMode;
-
-    fn encode(&mut self) -> ci_v::Bytes {
-        command::Encoder::with_cn(Self::Cn).encode()
-    }
 }
 
 #[derive(Debug)]
@@ -45,9 +41,7 @@ impl Command<Ic705> for SetOperatingMode {
 
     type ResponseDataArea = NoDataArea;
 
-    fn encode(&mut self) -> ci_v::Bytes {
-        command::Encoder::with_cn(Self::Cn)
-            .formats::<OperatingMode>(&self.0)
-            .encode()
+    fn request_data(&self) -> Option<ci_v::Bytes> {
+        Some(self.0.encode())
     }
 }

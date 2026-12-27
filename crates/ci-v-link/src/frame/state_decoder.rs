@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::{EOM_CODE, PREAMBLE_CODE, frame::Frame};
+use crate::{EOM_CODE, PREAMBLE_CODE};
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CodecError {
@@ -86,6 +86,8 @@ impl Decoder {
 
 #[cfg(test)]
 mod tests {
+
+    use crate::frame::Frame;
 
     use super::*;
 
