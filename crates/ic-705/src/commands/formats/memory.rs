@@ -1,3 +1,7 @@
+use ci_v::{
+    Bytes,
+    command::format::{Format, ReadError},
+};
 use thiserror::Error;
 use tools::bcd::Bcd;
 
@@ -121,5 +125,108 @@ impl Channel {
         };
 
         vec![0x00, bcd_value.byte()]
+    }
+}
+
+#[derive(Debug, Default)]
+pub enum Split {
+    #[default]
+    Off,
+    On,
+}
+
+#[derive(Debug, Default)]
+pub enum SelectMemory {
+    Off,
+    #[default]
+    Star1,
+    Star2,
+    Star3,
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+#[error("Select Memory with no valid value: {0}")]
+pub struct SelectMemoryError(u8);
+
+impl SelectMemory {
+    fn with(value: u8) -> Result<Self, SelectMemoryError> {
+        match value {
+            0 => Ok(SelectMemory::Off),
+            1 => Ok(SelectMemory::Star1),
+            2 => Ok(SelectMemory::Star2),
+            3 => Ok(SelectMemory::Star3),
+            n @ _ => Err(SelectMemoryError(n)),
+        }
+    }
+}
+
+/// Encoded as 1 byte, `[x|y]`:
+///
+/// | `x` | Split |
+/// |-----|-------|
+/// | `0` | OFF   |
+/// | `1` | ON    |
+///
+/// | `y` | Select memory |
+/// |-----|---------------|
+/// | `0` | OFF           |
+/// | `1` | ★1            |
+/// | `2` | ★2            |
+/// | `3` | ★3            |
+///
+/// For the Call channel, `y` must be set to `0`.
+#[derive(Debug, Default)]
+pub struct SplitAndSelectMemory(Split, SelectMemory);
+
+impl SplitAndSelectMemory {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn split(self, split: Split) -> Self {
+        Self(split, self.1)
+    }
+
+    pub fn select_memory(self, sm: SelectMemory) -> Self {
+        Self(self.0, sm)
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum SplitAndMemoryError {
+    #[error("Split and Select memory value error: {0} ")]
+    Value(u8),
+    #[error(transparent)]
+    SelectMemory(#[from] SelectMemoryError),
+    #[error("Operating Frequency decoding error: {0}")]
+    Reader(#[from] ReadError),
+}
+
+impl Format for SplitAndSelectMemory {
+    type Error = SplitAndMemoryError;
+
+    fn decode(r: &mut ci_v::command::format::Reader<'_>) -> Result<Self, Self::Error> {
+        let b = r.u8()?;
+        match b {
+            s @ 0..=3 => Ok(SplitAndSelectMemory(Split::Off, SelectMemory::with(s)?)),
+            s @ 10..=13 => Ok(SplitAndSelectMemory(Split::On, SelectMemory::with(s / 10)?)),
+            s @ _ => Err(SplitAndMemoryError::Value(s)),
+        }
+    }
+
+    fn encode(&self) -> ci_v::Bytes {
+        let mut v: u8 = 0;
+        match self.1 {
+            SelectMemory::Off => (),
+            SelectMemory::Star1 => v += 1,
+            SelectMemory::Star2 => v += 2,
+            SelectMemory::Star3 => v += 3,
+        };
+
+        if let Split::On = self.0 {
+            v *= 10;
+        }
+
+        Bytes::from_iter(vec![v])
     }
 }

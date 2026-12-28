@@ -299,7 +299,7 @@ impl Format for FrequencyBandEgde {
     fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
         let look = r.peek_bytes(7)?;
         match look.iter().position(|&b| b == 0x2D).unwrap_or(usize::MAX) {
-            6 => {
+            5 => {
                 let lower = r.read::<OperatingFrequency>()?;
                 r.u8()?;
                 let higher = r.read::<OperatingFrequency>()?;
@@ -310,7 +310,7 @@ impl Format for FrequencyBandEgde {
                     higher_edge: higher,
                 })
             }
-            7 => {
+            6 => {
                 let en = EdgeNumber::new(r.u8()?)?;
                 let lower = r.read::<OperatingFrequency>()?;
                 r.u8()?;
@@ -335,6 +335,198 @@ impl Format for FrequencyBandEgde {
         v.push(0x2D);
         v.extend_from_slice(&self.higher_edge.encode());
 
+        Bytes::from_iter(v)
+    }
+}
+
+#[derive(Debug, Default)]
+pub enum Duplex {
+    #[default]
+    Off,
+    DuplexMinus,
+    DiplexPlus,
+}
+
+#[derive(Debug, Default)]
+pub enum Tone {
+    #[default]
+    Off,
+    Tone,
+    Tsql,
+    Dtcs,
+}
+
+/// Duplex and Tone settings (p. 18).
+///
+/// Encoded as 1 byte, `[x|y]`:
+///
+/// | `x` | Duplex |
+/// |-----|--------|
+/// | `0` | OFF    |
+/// | `1` | DUP-   |
+/// | `2` | DUP+   |
+///
+/// | `y` | Tone |
+/// |-----|------|
+/// | `0` | OFF  |
+/// | `1` | TONE |
+/// | `2` | TSQL |
+/// | `3` | DTCS |
+///
+#[derive(Debug, Default)]
+pub struct DuplexAndTone(Duplex, Tone);
+
+impl DuplexAndTone {
+    pub fn duplex(self, duplex: Duplex) -> Self {
+        Self(duplex, self.1)
+    }
+
+    pub fn tone(self, tone: Tone) -> Self {
+        Self(self.0, tone)
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum DuplexAndToneError {
+    #[error("Duplex value error: {0} ")]
+    DuplexValue(u8),
+    #[error("Tone value error: {0} ")]
+    ToneValue(u8),
+    #[error("Operating Frequency decoding error: {0}")]
+    Reader(#[from] ReadError),
+}
+
+impl Format for DuplexAndTone {
+    type Error = DuplexAndToneError;
+
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
+        let (d, t) = r.bcd()?.digits();
+
+        let duplex = match d {
+            0 => Ok(Duplex::Off),
+            1 => Ok(Duplex::DuplexMinus),
+            2 => Ok(Duplex::DiplexPlus),
+            n @ _ => Err(DuplexAndToneError::DuplexValue(n)),
+        }?;
+
+        let tone = match t {
+            0 => Ok(Tone::Off),
+            1 => Ok(Tone::Tone),
+            2 => Ok(Tone::Tsql),
+            3 => Ok(Tone::Dtcs),
+            n @ _ => Err(DuplexAndToneError::ToneValue(n)),
+        }?;
+
+        Ok(DuplexAndTone(duplex, tone))
+    }
+
+    fn encode(&self) -> Bytes {
+        let mut v: u8 = 0;
+        match self.1 {
+            Tone::Off => (),
+            Tone::Tone => v += 1,
+            Tone::Tsql => v += 2,
+            Tone::Dtcs => v += 3,
+        };
+
+        match self.0 {
+            Duplex::Off => (),
+            Duplex::DuplexMinus => v += 10,
+            Duplex::DiplexPlus => v += 20,
+        };
+
+        Bytes::from_iter(vec![v])
+    }
+}
+
+/// Repeater tone/tone squelch frequency settings (p. 22).
+#[derive(Debug)]
+pub struct RepeaterToneFrequency(f32);
+
+impl RepeaterToneFrequency {
+    pub fn with(digits: impl IntoIterator<Item = Bcd>) -> Self {
+        let dhz = digits
+            .into_iter()
+            .fold(0_u32, |acc, b| acc * 100 + u32::from(b.value()));
+
+        RepeaterToneFrequency(dhz as f32 / 10.0)
+    }
+
+    pub fn to_bcd_bytes(&self) -> Vec<u8> {
+        // invariante: 0.0 <= self.0 <= 299.9, quindi dhz <= 2999
+        let dhz = (self.0 * 10.0).round() as u16;
+        let bcd = |n: u16| (((n / 10) << 4) | (n % 10)) as u8;
+
+        vec![0x00, bcd(dhz / 100), bcd(dhz % 100)]
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct RepeaterToneFrequencyBuilder {
+    dhz: Option<u8>,
+    hz: Option<u16>,
+}
+
+#[derive(Error, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepeaterToneBuildError {
+    #[error("dHz (0.1 Hz) must be in 0-9, got {0}")]
+    #[allow(non_camel_case_types)]
+    dHz(u8),
+    #[error("Hz must be in 0-299, got {0}")]
+    Hz(u16),
+}
+
+impl RepeaterToneFrequencyBuilder {
+    pub fn dhz(self, dhz: u8) -> Self {
+        Self {
+            dhz: Some(dhz),
+            ..self
+        }
+    }
+
+    pub fn hz(self, hz: u16) -> Self {
+        Self {
+            hz: Some(hz),
+            ..self
+        }
+    }
+
+    pub fn build(self) -> Result<RepeaterToneFrequency, RepeaterToneBuildError> {
+        let dhz = self.dhz.unwrap_or(0);
+        let hz = self.hz.unwrap_or(0);
+
+        if dhz > 9 {
+            return Err(RepeaterToneBuildError::dHz(dhz));
+        }
+
+        if hz > 299 {
+            return Err(RepeaterToneBuildError::Hz(hz));
+        }
+
+        Ok(RepeaterToneFrequency(f32::from(hz) + f32::from(dhz) * 0.1))
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum RepeaterToneFrequencyDecodeError {
+    #[error("invalid BCD byte: {0:#04x}")]
+    Bcd(u8),
+    #[error(transparent)]
+    Range(#[from] RepeaterToneBuildError),
+    #[error("Operating Frequency decoding error: {0}")]
+    Reader(#[from] ReadError),
+}
+
+impl Format for RepeaterToneFrequency {
+    type Error = RepeaterToneFrequencyDecodeError;
+
+    fn decode(r: &mut ci_v::command::format::Reader<'_>) -> Result<Self, Self::Error> {
+        let digits = r.bcd_slice(3)?;
+        Ok(RepeaterToneFrequency::with(digits))
+    }
+
+    fn encode(&self) -> ci_v::Bytes {
+        let v: Vec<u8> = self.to_bcd_bytes();
         Bytes::from_iter(v)
     }
 }

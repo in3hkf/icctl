@@ -86,8 +86,8 @@ pub enum OperatingModeDecodeError {
 impl Format for OperatingMode {
     type Error = OperatingModeDecodeError;
 
-    fn decode(r: &mut ci_v::command::format::Reader<'_>) -> Result<Self, Self::Error> {
-        let mode = match r.bcd()?.byte() {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
+        let mode = match r.u8()? {
             0 => Ok(Mode::Lsb),
             1 => Ok(Mode::Usb),
             2 => Ok(Mode::Am),
@@ -101,7 +101,7 @@ impl Format for OperatingMode {
             v @ _ => Err(OperatingModeDecodeError::ModeValue(v)),
         }?;
 
-        let fil = match r.bcd()?.byte() {
+        let fil = match r.u8()? {
             1 => Ok(FilterSetting::Fil1),
             2 => Ok(FilterSetting::Fil2),
             3 => Ok(FilterSetting::Fil3),
@@ -116,5 +116,123 @@ impl Format for OperatingMode {
         let fil = Bcd::from_valid(self.1.as_u8());
 
         Bytes::from_iter(vec![mode, fil].bytes())
+    }
+}
+
+/// Data mode. P. 18.
+/// 00 -> Data mode OFF
+/// 01 -> Data mode ON
+#[derive(Debug, Default)]
+pub enum DataMode {
+    #[default]
+    Off,
+    On,
+}
+
+impl DataMode {
+    #[inline]
+    pub fn on(self) -> Self {
+        Self::On
+    }
+
+    #[inline]
+    pub fn off(self) -> Self {
+        Self::Off
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum DataModeDecodeError {
+    #[error("Data Mode decoding error: {0}")]
+    Reader(#[from] ReadError),
+    #[error("Data Mode value {0} is not valid.")]
+    DataModeValue(u8),
+}
+
+impl Format for DataMode {
+    type Error = DataModeDecodeError;
+
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
+        match r.u8()? {
+            0 => Ok(DataMode::Off),
+            1 => Ok(DataMode::On),
+            n @ _ => Err(DataModeDecodeError::DataModeValue(n)),
+        }
+    }
+
+    fn encode(&self) -> Bytes {
+        match self {
+            DataMode::Off => Bytes::from_iter(vec![0]),
+            DataMode::On => Bytes::from_iter(vec![1]),
+        }
+    }
+}
+
+/// Digital squelch setting (p. 18).
+///
+/// Encoded as 1 byte, `[x|0]`:
+///
+/// | `x` | Digital squelch function       |
+/// |-----|--------------------------------|
+/// | `0` | OFF                            |
+/// | `1` | Call sign squelch ON (DSQL)    |
+/// | `2` | Code squelch ON (CSQL)         |
+///
+#[derive(Debug, Default)]
+pub enum DigitalSquelch {
+    #[default]
+    Off,
+    OnDsql,
+    OnCsql,
+}
+
+impl DigitalSquelch {
+    pub fn off(self) -> Self {
+        Self::Off
+    }
+
+    pub fn on_dsql(self) -> Self {
+        Self::OnDsql
+    }
+
+    pub fn on_csql(self) -> Self {
+        Self::OnCsql
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum DigitalSquelchError {
+    #[error("Digital Squelch value error: {0} ")]
+    Value(u8),
+    #[error("Operating Frequency decoding error: {0}")]
+    Reader(#[from] ReadError),
+}
+
+impl Format for DigitalSquelch {
+    type Error = DigitalSquelchError;
+
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
+        let (d, z) = r.bcd()?.digits();
+        if z != 0 {
+            return Err(DigitalSquelchError::Value(z));
+        }
+        match d {
+            0 => Ok(DigitalSquelch::Off),
+            1 => Ok(DigitalSquelch::OnDsql),
+            2 => Ok(DigitalSquelch::OnCsql),
+            n @ _ => Err(DigitalSquelchError::Value(n)),
+        }
+    }
+
+    fn encode(&self) -> Bytes {
+        let mut v: u8 = 0;
+
+        match self {
+            DigitalSquelch::Off => (),
+            DigitalSquelch::OnDsql => v += 10,
+            DigitalSquelch::OnCsql => v += 20,
+        };
+
+        Bytes::from_iter(vec![v])
     }
 }

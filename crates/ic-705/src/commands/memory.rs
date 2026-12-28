@@ -10,8 +10,14 @@ use tools::bcd::{Bcd, compose};
 
 use crate::{
     Ic705,
-    commands::formats::{
-        CallChannelError, Channel, ChannelError, ChannelGroup, ChannelGroupError, ChannelType,
+    commands::{
+        OperatingFrequency, OperatingMode, OperatingModeDecodeError,
+        formats::{
+            CallChannelError, Channel, ChannelError, ChannelGroup, ChannelGroupError, ChannelType,
+            DataMode, DataModeDecodeError, DigitalSquelch, DigitalSquelchError, DuplexAndTone,
+            DuplexAndToneError, FrequencyDecodeError, RepeaterToneFrequency,
+            RepeaterToneFrequencyDecodeError, SplitAndMemoryError, SplitAndSelectMemory,
+        },
     },
 };
 
@@ -160,11 +166,86 @@ impl Command<Ic705> for ReadContent<WithGroupAndChannel> {
 }
 
 #[derive(Debug)]
-pub struct Slot(Vec<Bcd>);
+pub struct Slot {
+    freq: OperatingFrequency,
+    op_mode: OperatingMode,
+    data_mode: DataMode,
+    duplex_tone: DuplexAndTone,
+    digital_squelch: DigitalSquelch,
+    repeater_tone_freq1: RepeaterToneFrequency,
+    repeater_tone_freq2: RepeaterToneFrequency,
+    rest: Vec<Bcd>,
+}
+
+#[derive(Debug, Error)]
+pub enum SlotError {
+    #[error("Reader error: {0}")]
+    Reader(#[from] ReadError),
+    #[error("Slot reading reports: {0}")]
+    Frequency(#[from] FrequencyDecodeError),
+    #[error("Slot reading reports: {0}")]
+    DataMode(#[from] DataModeDecodeError),
+    #[error("Slot reading reports: {0}")]
+    OpMode(#[from] OperatingModeDecodeError),
+    #[error("Slot reading reports: {0}")]
+    DuplexTone(#[from] DuplexAndToneError),
+    #[error("Slot reading reports: {0}")]
+    DigitalSquelch(#[from] DigitalSquelchError),
+    #[error("Slot reading reports: {0}")]
+    RepeaterTone(#[from] RepeaterToneFrequencyDecodeError),
+}
+
+impl Format for Slot {
+    type Error = SlotError;
+
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
+        let freq = r.read::<OperatingFrequency>()?;
+        let op_mode = r.read::<OperatingMode>()?;
+        let data_mode = r.read::<DataMode>()?;
+        let duplex_tone = r.read::<DuplexAndTone>()?;
+        let digital_squelch = r.read::<DigitalSquelch>()?;
+        let repeater_tone_freq1 = r.read::<RepeaterToneFrequency>()?;
+        let repeater_tone_freq2 = r.read::<RepeaterToneFrequency>()?;
+
+        let rest = r.bcd_slice(31)?;
+
+        Ok(Slot {
+            freq,
+            op_mode,
+            data_mode,
+            duplex_tone,
+            digital_squelch,
+            repeater_tone_freq1,
+            repeater_tone_freq2,
+            rest,
+        })
+    }
+
+    fn encode(&self) -> Bytes {
+        let mut v: Vec<u8> = Vec::new();
+        v.extend_from_slice(&self.freq.encode());
+        v.extend_from_slice(&self.op_mode.encode());
+        v.extend_from_slice(&self.data_mode.encode());
+        v.extend_from_slice(&self.duplex_tone.encode());
+        v.extend_from_slice(&self.digital_squelch.encode());
+        v.extend_from_slice(&self.repeater_tone_freq1.encode());
+        v.extend_from_slice(&self.repeater_tone_freq2.encode());
+        v.extend_from_slice(
+            self.rest
+                .iter()
+                .map(|b| b.byte())
+                .collect::<Vec<u8>>()
+                .as_slice(),
+        );
+
+        Bytes::from_iter(v)
+    }
+}
 
 #[derive(Debug)]
 pub struct MemoryContent {
     pub group_channel: WithGroupAndChannel,
+    pub split_select: SplitAndSelectMemory,
     pub rx: Slot,
     pub tx: Slot,
     pub name: String,
@@ -176,6 +257,10 @@ pub enum MemoryContentError {
     Reader(#[from] ReadError),
     #[error("Group and Channel decoding error: {0}")]
     GroupAndChannel(#[from] WithGroupAndChannelError),
+    #[error("Split and Select memory error: {0}")]
+    SplitSelect(#[from] SplitAndMemoryError),
+    #[error("Memory Content reports: {0}")]
+    Slot(#[from] SlotError),
 }
 
 impl Format for MemoryContent {
@@ -183,11 +268,13 @@ impl Format for MemoryContent {
 
     fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
         let group_channel = r.read::<WithGroupAndChannel>()?;
-        let rx = Slot(r.bcd_slice(46)?);
-        let tx = Slot(r.bcd_slice(46)?);
+        let split_select = r.read::<SplitAndSelectMemory>()?;
+        let rx = r.read::<Slot>()?;
+        let tx = r.read::<Slot>()?;
         let name = String::from(r.text(16)?);
         Ok(MemoryContent {
             group_channel,
+            split_select,
             rx,
             tx,
             name,
@@ -197,25 +284,8 @@ impl Format for MemoryContent {
     fn encode(&self) -> Bytes {
         let mut v: Vec<u8> = Vec::new();
         v.extend_from_slice(&self.group_channel.encode());
-        // Slot ancora non implementa Format, e quindi al momento non posso
-        // usare encode... Quando Slot sarà Format andrà cambiata la seguente
-        // implementazione.
-        v.extend_from_slice(
-            self.rx
-                .0
-                .iter()
-                .map(|b| b.byte())
-                .collect::<Vec<u8>>()
-                .as_slice(),
-        );
-        v.extend_from_slice(
-            self.tx
-                .0
-                .iter()
-                .map(|b| b.byte())
-                .collect::<Vec<u8>>()
-                .as_slice(),
-        );
+        v.extend_from_slice(&self.rx.encode());
+        v.extend_from_slice(&self.tx.encode());
         v.extend_from_slice(self.name.as_bytes());
         Bytes::from_iter(v)
     }

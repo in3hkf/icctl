@@ -16,6 +16,11 @@ impl Bcd {
         (v < 100).then(|| Bcd(((v / 10) << 4) | (v % 10)))
     }
 
+    /// Restituisce (decine, unità).
+    pub const fn digits(self) -> (u8, u8) {
+        (self.0 >> 4, self.0 & 0x0F)
+    }
+
     /// Da valore 0..=99.
     ///
     /// # Attenzione genera un panic se `v >= 100`.
