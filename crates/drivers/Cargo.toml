@@ -10,5 +10,5 @@ license-file.workspace = true
 [dependencies]
 serialport = "4.10.1"
 thiserror = { workspace = true, features = ["std"] }
-ci-v-link = { version = "0.1", path = "../ci-v-link" }
-ci-v = { version = "0.1", path = "../ci-v" }
+ci-v-link = { version = "0.2", path = "../ci-v-link" }
+ci-v = { version = "0.2", path = "../ci-v" }
