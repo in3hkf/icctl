@@ -9,5 +9,5 @@ license-file.workspace = true
 
 [dependencies]
 thiserror = { workspace = true, features = ["std"] }
-ci-v = { version = "0.2", path = "../ci-v" }
-tools = { version = "0.2", path = "../tools" }
+ci-v.workspace = true
+tools.workspace = true

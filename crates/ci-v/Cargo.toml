@@ -9,7 +9,7 @@ description.workspace = true
 license-file.workspace = true
 
 [dependencies]
-ci-v-derive.workspace = true
 thiserror = { workspace = true, features = ["std"] }
-ci-v-link = { version = "0.2", path = "../ci-v-link" }
-tools = { version = "0.2", path = "../tools" }
+ci-v-derive.workspace = true
+ci-v-link.workspace = true
+tools.workspace = true

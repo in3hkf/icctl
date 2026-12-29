@@ -1,5 +1,5 @@
 [package]
-name = "cli"
+name = "icctl-cli"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -14,11 +14,11 @@ cli = ["dep:ctrlc"]
 serialport = "4.10.1"
 thiserror = { workspace = true, features = ["std"] }
 ctrlc = { version = "3", optional = true }
-all-model = { version = "0.2", path = "../all-model" }
-ci-v = { version = "0.2", path = "../ci-v" }
-ci-v-link = { version = "0.2", path = "../ci-v-link" }
-drivers = { version = "0.2", path = "../drivers" }
-ic-705 = { version = "0.2", path = "../ic-705" }
+all-model.workspace = true
+ci-v.workspace = true
+ci-v-link.workspace = true
+drivers.workspace = true
+ic-705.workspace = true
 anyhow = "1.0.105"
 
 [[bin]]
@@ -27,6 +27,6 @@ path = "src/bin/simple.rs"
 required-features = ["cli"]
 
 [[bin]]
-name = "ctl"
+name = "icctl"
 path = "src/bin/ctl.rs"
 required-features = ["cli"]

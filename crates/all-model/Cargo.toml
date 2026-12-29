@@ -1,5 +1,5 @@
 [package]
-name = "all-model"
+name = "icctl-models"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -9,4 +9,4 @@ license-file.workspace = true
 
 [dependencies]
 thiserror = { workspace = true, features = ["std"] }
-ci-v = { version = "0.2", path = "../ci-v" }
+ci-v.workspace = true
