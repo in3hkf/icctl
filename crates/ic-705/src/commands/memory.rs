@@ -11,8 +11,10 @@ use crate::{
         OperatingFrequency, OperatingMode, OperatingModeDecodeError,
         formats::{
             CallChannelError, Channel, ChannelError, ChannelGroup, ChannelGroupError, ChannelType,
-            DataMode, DataModeDecodeError, DigitalSquelch, DigitalSquelchError, DuplexAndTone,
-            DuplexAndToneError, FrequencyDecodeError, RepeaterToneFrequency,
+            Csql, CsqlDecoderError, DataMode, DataModeDecodeError, DigitalSquelch,
+            DigitalSquelchError, DtcsSetting, DtcsSettingDecodeError, DuplexAndTone,
+            DuplexAndToneError, DuplexOffsetFrequency, DuplexOffsetFrequencyDecodeError,
+            DvTxCallSigns, DvTxCallSignsDecoderError, FrequencyDecodeError, RepeaterToneFrequency,
             RepeaterToneFrequencyDecodeError, SplitAndMemoryError, SplitAndSelectMemory,
         },
     },
@@ -160,7 +162,10 @@ pub struct Slot {
     digital_squelch: DigitalSquelch,
     repeater_tone_freq1: RepeaterToneFrequency,
     repeater_tone_freq2: RepeaterToneFrequency,
-    rest: Vec<Bcd>,
+    dtcs_code: DtcsSetting,
+    csql: Csql,
+    duplex_offset: DuplexOffsetFrequency,
+    dv_tx_call_signs: DvTxCallSigns,
 }
 
 #[derive(Debug, Error)]
@@ -179,6 +184,14 @@ pub enum SlotError {
     DigitalSquelch(#[from] DigitalSquelchError),
     #[error("Slot reading reports: {0}")]
     RepeaterTone(#[from] RepeaterToneFrequencyDecodeError),
+    #[error("Slot reading reports: {0}")]
+    DtcsCode(#[from] DtcsSettingDecodeError),
+    #[error("Slot reading reports: {0}")]
+    Csql(#[from] CsqlDecoderError),
+    #[error("Slot reading reports: {0}")]
+    DuplexOffset(#[from] DuplexOffsetFrequencyDecodeError),
+    #[error("Slot reading reports: {0}")]
+    DvTxCallSigns(#[from] DvTxCallSignsDecoderError),
 }
 
 impl Format for Slot {
@@ -192,8 +205,10 @@ impl Format for Slot {
         let digital_squelch = r.read::<DigitalSquelch>()?;
         let repeater_tone_freq1 = r.read::<RepeaterToneFrequency>()?;
         let repeater_tone_freq2 = r.read::<RepeaterToneFrequency>()?;
-
-        let rest = r.bcd_slice(31)?;
+        let dtcs_code = r.read::<DtcsSetting>()?;
+        let csql = r.read::<Csql>()?;
+        let duplex_offset = r.read::<DuplexOffsetFrequency>()?;
+        let dv_tx_call_signs = r.read::<DvTxCallSigns>()?;
 
         Ok(Slot {
             freq,
@@ -203,7 +218,10 @@ impl Format for Slot {
             digital_squelch,
             repeater_tone_freq1,
             repeater_tone_freq2,
-            rest,
+            dtcs_code,
+            csql,
+            duplex_offset,
+            dv_tx_call_signs,
         })
     }
 
@@ -216,13 +234,10 @@ impl Format for Slot {
         v.extend_from_slice(&self.digital_squelch.encode());
         v.extend_from_slice(&self.repeater_tone_freq1.encode());
         v.extend_from_slice(&self.repeater_tone_freq2.encode());
-        v.extend_from_slice(
-            self.rest
-                .iter()
-                .map(|b| b.byte())
-                .collect::<Vec<u8>>()
-                .as_slice(),
-        );
+        v.extend_from_slice(&self.dtcs_code.encode());
+        v.extend_from_slice(&self.csql.encode());
+        v.extend_from_slice(&self.duplex_offset.encode());
+        v.extend_from_slice(&self.dv_tx_call_signs.encode());
 
         Bytes::from_iter(v)
     }

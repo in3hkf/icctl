@@ -1,3 +1,5 @@
+use std::convert::identity;
+
 use ci_v::{
     Bytes,
     command::format::{Format, ReadError, Reader},
@@ -5,8 +7,7 @@ use ci_v::{
 use thiserror::Error;
 use tools::bcd::{self, Bcd, BcdSliceExt};
 
-/// Operating frequency
-/// p. 17
+/// Operating frequency (p. 17).
 #[derive(Debug)]
 pub struct OperatingFrequency(u64);
 
@@ -531,6 +532,225 @@ impl Format for RepeaterToneFrequency {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DtcsPolarity {
+    Normal = 0,
+    Reverse = 1,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DtcsError {
+    #[error("codice DTCS fuori intervallo: {0:o}")]
+    Code(u16),
+    #[error("dati DTCS non validi")]
+    Data,
+}
+
+/// Codice DTCS: tre cifre ottali.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DtcsCode(u8, u8);
+
+/// DTCS code and polarity setting (p. 22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DtcsSetting {
+    pub tx: DtcsPolarity,
+    pub rx: DtcsPolarity,
+    pub code: DtcsCode,
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum DtcsSettingDecodeError {
+    #[error("Operating Frequency decoding error: {0}")]
+    Reader(#[from] ReadError),
+    #[error("{0} Dtcs Polarity value is not valid: {1}")]
+    Polarity(String, u8),
+    #[error("Fixed value is not 0, but: {0}")]
+    ZeroFixed(u8),
+    #[error("{0} digit out of range: {1}")]
+    Digit(u8, u8),
+}
+
+impl Format for DtcsSetting {
+    type Error = DtcsSettingDecodeError;
+
+    fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
+        let (p_tx, p_rx) = r.bcd()?.digits();
+
+        let tx_polarity = match p_tx {
+            0 => Ok(DtcsPolarity::Normal),
+            1 => Ok(DtcsPolarity::Reverse),
+            n @ _ => Err(DtcsSettingDecodeError::Polarity("Transmit".into(), n)),
+        }?;
+
+        let rx_polarity = match p_rx {
+            0 => Ok(DtcsPolarity::Normal),
+            1 => Ok(DtcsPolarity::Reverse),
+            n @ _ => Err(DtcsSettingDecodeError::Polarity("Receive".into(), n)),
+        }?;
+
+        let (z, f) = r.bcd()?.digits();
+
+        if z != 0 {
+            return Err(DtcsSettingDecodeError::ZeroFixed(z));
+        }
+
+        if f > 7 {
+            return Err(DtcsSettingDecodeError::Digit(1, f));
+        }
+
+        let (s, t) = r.bcd()?.digits();
+
+        if s > 7 {
+            return Err(DtcsSettingDecodeError::Digit(2, s));
+        }
+
+        if t > 7 {
+            return Err(DtcsSettingDecodeError::Digit(3, t));
+        }
+
+        Ok(DtcsSetting {
+            tx: tx_polarity,
+            rx: rx_polarity,
+            code: DtcsCode(f, (s << 4) | t),
+        })
+    }
+
+    fn encode(&self) -> Bytes {
+        let mut polarity: u8 = 0;
+        if self.tx == DtcsPolarity::Reverse {
+            polarity += 10;
+        }
+        if self.rx == DtcsPolarity::Reverse {
+            polarity += 1;
+        }
+
+        Bytes::from_iter(vec![polarity, self.code.0, self.code.1])
+    }
+}
+
+/// Duplex Offset frequency setting (p. 17).
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DuplexOffsetFrequency(u32);
+
+#[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[error(
+    "Valid DuplexOffset Frequency for IC-705 is in the range: 0-9.999.999 Hz. The value {0} is not valid."
+)]
+pub struct DuplexOffsetFrequencyError(u32);
+
+impl DuplexOffsetFrequency {
+    pub fn new() -> FrequencyBuilder {
+        FrequencyBuilder::default()
+    }
+
+    pub fn with_value(f: u32) -> Result<DuplexOffsetFrequency, DuplexOffsetFrequencyError> {
+        match f {
+            hz @ 0..=9_999_900 => Ok(DuplexOffsetFrequency(hz)),
+            hz @ _ => Err(DuplexOffsetFrequencyError(hz)),
+        }
+    }
+
+    pub(crate) fn compose(digits: impl IntoIterator<Item = Bcd>) -> DuplexOffsetFrequency {
+        DuplexOffsetFrequency(
+            digits
+                .into_iter()
+                .enumerate()
+                .map(|(i, b)| b.value() as u32 * 100u32.pow(i as u32 + 1))
+                .sum(),
+        )
+    }
+
+    pub(crate) fn decompose(&self) -> impl Iterator<Item = Bcd> {
+        (0..3).map(move |i| Bcd::from_value(self.0 as u64 / 100u64.pow(i + 1)))
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct DuplexOffsetFrequencyBuilder {
+    hz: Option<u16>,
+    khz: Option<u16>,
+    mhz: Option<u16>,
+}
+
+#[derive(Error, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DuplexOffsetBuildError {
+    #[error("Hz must be in 100-900, got {0}")]
+    Hz(u16),
+    #[error("kHz must be in 0-999, got {0}")]
+    Khz(u16),
+    #[error("MHz must be in 0-9, got {0}")]
+    Mhz(u16),
+}
+
+impl DuplexOffsetFrequencyBuilder {
+    pub fn hz(self, hz: u16) -> Self {
+        Self {
+            hz: Some(hz),
+            ..self
+        }
+    }
+
+    pub fn khz(self, khz: u16) -> Self {
+        Self {
+            khz: Some(khz),
+            ..self
+        }
+    }
+
+    pub fn mhz(self, mhz: u16) -> Self {
+        Self {
+            mhz: Some(mhz),
+            ..self
+        }
+    }
+
+    pub fn build(self) -> Result<DuplexOffsetFrequency, BuildError> {
+        let hz = self.hz.unwrap_or(0);
+        let khz = self.khz.unwrap_or(0);
+        let mhz = self.mhz.unwrap_or(0);
+
+        if hz < 100 || hz > 900 {
+            return Err(BuildError::Hz(hz));
+        }
+
+        if khz > 999 {
+            return Err(BuildError::Khz(khz));
+        }
+
+        if mhz > 9 {
+            return Err(BuildError::Mhz(mhz));
+        }
+
+        Ok(DuplexOffsetFrequency(
+            u32::from(mhz) * 1_000_000 + u32::from(khz) * 1_000 + u32::from(hz),
+        ))
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum DuplexOffsetFrequencyDecodeError {
+    #[error("invalid BCD byte: {0:#04x}")]
+    Bcd(u8),
+    #[error(transparent)]
+    Range(#[from] DuplexOffsetFrequencyError),
+    #[error("DuplexOffset Frequency decoding error: {0}")]
+    Reader(#[from] ReadError),
+}
+
+impl Format for DuplexOffsetFrequency {
+    type Error = FrequencyDecodeError;
+
+    fn decode(r: &mut ci_v::command::format::Reader<'_>) -> Result<Self, Self::Error> {
+        let v = r.bcd_slice(3)?;
+        Ok(DuplexOffsetFrequency::compose(v.into_iter().rev()))
+    }
+
+    fn encode(&self) -> ci_v::Bytes {
+        let v: Vec<Bcd> = self.decompose().collect();
+        Bytes::from_iter(v.bytes())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,5 +865,28 @@ mod tests {
             BuildError::Mhz(500).to_string(),
             "MHz must be in 0-499, got 500"
         );
+    }
+
+    // DuplexOffsetFrequency
+
+    #[test]
+    fn duplex_offset_frequency_compose() {
+        assert_eq!(
+            DuplexOffsetFrequency(5_432_100u32),
+            DuplexOffsetFrequency::compose(vec![21, 43, 05].into_iter().map(Bcd::from_valid))
+        );
+    }
+
+    #[test]
+    fn duplex_offset_frequency_decompose() {
+        assert_eq!(
+            vec![21, 43, 05]
+                .into_iter()
+                .map(Bcd::from_valid)
+                .collect::<Vec<Bcd>>(),
+            DuplexOffsetFrequency(5_432_100u32)
+                .decompose()
+                .collect::<Vec<Bcd>>()
+        )
     }
 }
