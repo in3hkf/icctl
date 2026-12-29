@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 repository.workspace = true
-license-file.workspace = true
+license.workspace = true
 description = "Derive macro for CI-V commands"
 
 [lib]
