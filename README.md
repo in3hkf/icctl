@@ -1,7 +1,7 @@
 # icctl
 
-[![Crates.io](https://img.shields.io/crates/v/itrace.svg)](https://crates.io/crates/icctl)
-[![Docs.rs](https://docs.rs/itrace/badge.svg)](https://docs.rs/icctl)
+[![Crates.io](https://img.shields.io/crates/v/icctl.svg)](https://crates.io/crates/icctl)
+[![Docs.rs](https://docs.rs/icctl/badge.svg)](https://docs.rs/icctl)
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](LICENSE)
 
