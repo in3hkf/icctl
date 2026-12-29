@@ -1,9 +1,6 @@
 use ci_v::{
-    Bytes,
-    command::{
-        Command, ResponseKind,
-        format::{self, Format, ReadError, Reader},
-    },
+    Bytes, Command,
+    command::format::{self, Format, ReadError, Reader},
 };
 use thiserror::Error;
 use tools::bcd::{Bcd, compose};
@@ -21,26 +18,26 @@ use crate::{
     },
 };
 
-pub fn read_memory() -> ReadContent<Empty> {
-    ReadContent(Empty)
+pub fn read_memory() -> ReadContentBuilder<Empty> {
+    ReadContentBuilder(Empty)
 }
 
 #[derive(Debug)]
-pub struct ReadContent<Mode>(Mode);
+pub struct ReadContentBuilder<Mode>(Mode);
 
 pub struct Empty;
 
 pub struct WithGroup(ChannelGroup);
 
-impl ReadContent<Empty> {
-    pub fn group(self, group: u8) -> Result<ReadContent<WithGroup>, ChannelGroupError> {
+impl ReadContentBuilder<Empty> {
+    pub fn group(self, group: u8) -> Result<ReadContentBuilder<WithGroup>, ChannelGroupError> {
         let cg = ChannelGroup::group(group)?;
-        Ok(ReadContent(WithGroup(cg)))
+        Ok(ReadContentBuilder(WithGroup(cg)))
     }
 
-    pub fn call_group(self) -> ReadContent<WithGroup> {
+    pub fn call_group(self) -> ReadContentBuilder<WithGroup> {
         let ccg = ChannelGroup::call();
-        ReadContent(WithGroup(ccg))
+        ReadContentBuilder(WithGroup(ccg))
     }
 }
 
@@ -120,11 +117,8 @@ pub enum ReadContentError {
     NoCallChannelCallGroup(u8, u8),
 }
 
-impl ReadContent<WithGroup> {
-    pub fn channel(
-        self,
-        channel: u8,
-    ) -> Result<ReadContent<WithGroupAndChannel>, ReadContentError> {
+impl ReadContentBuilder<WithGroup> {
+    pub fn channel(self, channel: u8) -> Result<ReadContent, ReadContentError> {
         let ch = Channel::channel(channel)?;
         let WithGroup(group) = self.0;
         match (group.is_call_group(), ch.is_call_channel()) {
@@ -149,21 +143,13 @@ impl ReadContent<WithGroup> {
     }
 }
 
-impl Command<Ic705> for ReadContent<WithGroupAndChannel> {
-    const Cn: u8 = 0x1A;
-
-    const Sc: &'static [u8] = &[0x00];
-
-    const N: usize = 6;
-
-    const Response: ResponseKind = ResponseKind::Data;
-
-    type ResponseDataArea = MemoryContent;
-
-    fn request_data(&self) -> Option<Bytes> {
-        Some(self.0.encode())
-    }
-}
+#[derive(Debug, Command)]
+#[cn(0x1A)]
+#[sc([0x00])]
+#[response(Data)]
+#[data_area(MemoryContent)]
+#[models(Ic705)]
+pub struct ReadContent(#[data] pub WithGroupAndChannel);
 
 #[derive(Debug)]
 pub struct Slot {

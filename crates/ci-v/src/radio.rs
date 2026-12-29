@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use crate::{
     command::{
-        Command, ResponseKind,
+        Command, ResponseKind, encode,
         format::{Format, Reader},
     },
     connector::Connector,
@@ -127,7 +127,7 @@ impl<M: Model> ControlledRadio<M> {
         let req = Request {
             cn: C::Cn,
             sc: C::Sc,
-            cmd: command.encode(),
+            cmd: encode(&command),
             res: s,
         };
 

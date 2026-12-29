@@ -135,13 +135,13 @@ impl EdgeNumber {
 /// Band edge frequency settings
 /// p. 17.
 #[derive(Debug)]
-pub struct FrequencyBandEgde {
+pub struct FrequencyBandEdge {
     edge_number: Option<EdgeNumber>,
     lower_edge: OperatingFrequency,
     higher_edge: OperatingFrequency,
 }
 
-impl FrequencyBandEgde {
+impl FrequencyBandEdge {
     pub fn new() -> FrequencyBandEdgeBuilder<NoEdges> {
         FrequencyBandEdgeBuilder {
             edge_number: None,
@@ -266,10 +266,10 @@ impl FrequencyBandEdgeBuilder<WithTwoEdges> {
         }
     }
 
-    pub fn build(self) -> FrequencyBandEgde {
+    pub fn build(self) -> FrequencyBandEdge {
         let FrequencyBandEdgeBuilder { edge_number, mode } = self;
 
-        FrequencyBandEgde {
+        FrequencyBandEdge {
             edge_number,
             lower_edge: mode.lower,
             higher_edge: mode.higher,
@@ -293,7 +293,7 @@ pub enum FrequencyBandEdgeDecodeError {
     FrequencyDecode(#[from] FrequencyDecodeError),
 }
 
-impl Format for FrequencyBandEgde {
+impl Format for FrequencyBandEdge {
     type Error = FrequencyBandEdgeDecodeError;
 
     fn decode(r: &mut Reader<'_>) -> Result<Self, Self::Error> {
@@ -304,7 +304,7 @@ impl Format for FrequencyBandEgde {
                 r.u8()?;
                 let higher = r.read::<OperatingFrequency>()?;
 
-                Ok(FrequencyBandEgde {
+                Ok(FrequencyBandEdge {
                     edge_number: None,
                     lower_edge: lower,
                     higher_edge: higher,
@@ -316,7 +316,7 @@ impl Format for FrequencyBandEgde {
                 r.u8()?;
                 let higher = r.read::<OperatingFrequency>()?;
 
-                Ok(FrequencyBandEgde {
+                Ok(FrequencyBandEdge {
                     edge_number: Some(en),
                     lower_edge: lower,
                     higher_edge: higher,
