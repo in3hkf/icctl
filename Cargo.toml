@@ -10,14 +10,15 @@ license-file = "LICENSE"
 
 [workspace]
 members = [
+    "crates/icctl",
     "crates/tools",
     "crates/ci-v",
     "crates/ci-v-link",
     "crates/all-model",
     "crates/ic-705",
     "crates/cli",
-    "crates/drivers"
-, "crates/ci-v-derive"]
+    "crates/drivers",
+    "crates/ci-v-derive"]
 resolver = "3"
 
 [workspace.dependencies]
