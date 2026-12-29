@@ -10,8 +10,9 @@ use ci_v::radio::{Radio, RadioResponse, RadioResponseHandler};
 use drivers::usb::UsbConnection;
 use ic_705::Ic705;
 use ic_705::commands::{
-    FilterSetting, Mode, OperatingFrequency, OperatingMode, read_band_edge_frequency, read_memory,
-    read_operating_frequency, read_operating_mode, set_operating_frequency, set_operating_mode,
+    FilterSetting, Mode, OperatingFrequency, OperatingMode, Transceive, read_band_edge_frequency,
+    read_memory, read_operating_frequency, read_operating_mode, read_transceive,
+    set_operating_frequency, set_operating_mode, set_transceive,
 };
 
 struct ResponsePrinter {}
@@ -102,6 +103,28 @@ pub fn main() -> anyhow::Result<()> {
 
     ic705
         .request(set_operating_mode(OperatingMode::with_mode(Mode::Fm)))?
+        .receive_and(ResponsePrinter {});
+
+    ic705
+        .request(read_transceive())?
+        .receive_and(ResponsePrinter {});
+
+    ic705
+        .request(set_transceive(Transceive::deactivated()))?
+        .receive_and(ResponsePrinter {});
+
+    ic705
+        .request(read_transceive())?
+        .receive_and(ResponsePrinter {});
+
+    thread::sleep(Duration::from_secs(3));
+
+    ic705
+        .request(set_transceive(Transceive::activated()))?
+        .receive_and(ResponsePrinter {});
+
+    ic705
+        .request(read_transceive())?
         .receive_and(ResponsePrinter {});
 
     while running.load(Ordering::SeqCst) {

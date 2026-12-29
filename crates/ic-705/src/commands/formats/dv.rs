@@ -148,7 +148,7 @@ impl DvTxCallSigns {
 
 #[derive(Error, Clone, Debug, PartialEq, Eq)]
 pub enum DvTxCallSignsDecoderError {
-    #[error("Operating Frequency decoding error: {0}")]
+    #[error("DV TX Call Signs decoding error: {0}")]
     Reader(#[from] ReadError),
     #[error(transparent)]
     DvTxCallSigns(#[from] DvTxCallSignsError),
