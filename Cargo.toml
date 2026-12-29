@@ -22,7 +22,7 @@ resolver = "3"
 
 [workspace.dependencies]
 # Crate interni
-ci-v-derive = { path = "crates/ci-v-derive" }
+ci-v-derive = { path = "crates/ci-v-derive", version = "0.2.0" }
 
 # Dipendenze esterne
 thiserror = { version = "2", default-features = false }
