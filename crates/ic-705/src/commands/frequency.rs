@@ -1,9 +1,9 @@
 use ci_v::{Command, command::NoDataArea};
 
-use crate::{Ic705, commands::formats::FrequencyBandEdge};
+use crate::Ic705;
 
 pub use super::formats::{
-    BuildError, FrequencyBuilder, OperatingFrequency, OperatingFrequencyError,
+    BuildError, FrequencyBandEdge, FrequencyBuilder, OperatingFrequency, OperatingFrequencyError,
 };
 
 pub fn read_operating_frequency() -> ReadOperatingFrequency {

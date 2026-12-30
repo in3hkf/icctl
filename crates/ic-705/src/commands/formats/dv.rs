@@ -47,11 +47,10 @@ impl Format for Csql {
 /// `[UR][R1][R2]`:
 ///
 /// | `Chunk` | Description                                  | Length   |
-/// |         |                                              | in bytes |
 /// |---------|----------------------------------------------|----------|
-/// | `UR`    | UR (Destination) call sign setting           |  8       |
-/// | `R1`    | R1 (Access/Area repeater) call sign setting  |  8       |
-/// | `R2`    | R2 (Link/Gateway repeater) call sign setting |  8       |
+/// | `UR`    | UR (Destination) call sign setting           |  8 bytes |
+/// | `R1`    | R1 (Access/Area repeater) call sign setting  |  8 bytes |
+/// | `R2`    | R2 (Link/Gateway repeater) call sign setting |  8 bytes |
 ///
 /// Character's code of th call sign could be one of:
 ///
