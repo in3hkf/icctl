@@ -13,6 +13,13 @@ pub fn set_operating_mode(op_mode: OperatingMode) -> SetOperatingMode {
 }
 
 #[derive(Debug, Command)]
+#[cn(0x01)]
+#[response(Data)]
+#[data_area(OperatingMode)]
+#[models(Ic705)]
+pub struct TransceiveMode;
+
+#[derive(Debug, Command)]
 #[cn(0x04)]
 #[response(Data)]
 #[data_area(OperatingMode)]

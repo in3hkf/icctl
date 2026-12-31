@@ -14,7 +14,7 @@ use thiserror::Error;
 use crate::{
     FrameBuilder,
     connector::Connector,
-    radio::{Model, Radio},
+    radio::{BROADCAST, Model, Radio},
     types::{Address, Bytes},
 };
 
@@ -27,12 +27,25 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    pub(crate) fn is_in<F: Frame>(&self, frame: &F) -> bool {
+    fn data_area<'a, F: Frame>(&self, frame: &'a F) -> Option<&'a [u8]> {
         let [_da, _sa, cn, rest @ ..] = frame.payload() else {
-            return false;
+            return None;
         };
 
-        self.cn == *cn && rest.starts_with(self.sc)
+        if *cn != self.cn {
+            return None;
+        }
+
+        rest.strip_prefix(self.sc)
+    }
+
+    pub(crate) fn is_in<F: Frame>(&self, frame: &F) -> bool {
+        self.data_area(frame).is_some()
+    }
+
+    pub(crate) fn extract<F: Frame>(&self, frame: &F) -> Option<Bytes> {
+        self.data_area(frame)
+            .map(|data| Bytes::from_iter(data.iter().copied()))
     }
 }
 
@@ -78,9 +91,9 @@ pub struct Request {
 
 #[derive(Debug, Clone)]
 pub struct Subscriber {
-    cn: u8,
-    sc: &'static [u8],
-    sub: Sender<Bytes>,
+    pub(crate) cn: u8,
+    pub(crate) sc: &'static [u8],
+    pub(crate) sub: Sender<Bytes>,
 }
 
 #[derive(Debug, Clone)]
@@ -324,7 +337,7 @@ pub(crate) fn frame_handler<F: Frame>(
     // Se invece Da contiene l'indirizzo della radio e Sa E0 (o l'indirizzo del
     // controller), allora il messaggio è l'eco che la radio invia al controller
     // e, come tale, va scartato.
-    if *da != controller.get() || *sa != radio.get() {
+    if (*da != BROADCAST.get() && *da != controller.get()) || *sa != radio.get() {
         report("Echo Frame", payload, reports);
         return;
     }
@@ -357,11 +370,12 @@ pub(crate) fn frame_handler<F: Frame>(
     }
 
     // Notifichiamo eventuali sottoscrittori all'attuale Frame.
-    // I subscriber ricevono il comando completo (Cn compreso).
-    let bytes = Bytes::copy_from_slice(cmd);
+    // I subscriber ricevono la sola `Data area` del comando.
     subscribers.retain(|key, subs| {
         if key.is_in(&frame) {
-            subs.retain(|s| s.sub.send(bytes.clone()).is_ok());
+            if let Some(bytes) = key.extract(&frame) {
+                subs.retain(|s| s.sub.send(bytes.clone()).is_ok());
+            }
         }
         !subs.is_empty()
     });

@@ -1,6 +1,7 @@
 use crate::{Address, radio::Model};
 
 const DEFAULT_CONTROLLER_ADDRESS: Address = Address(0xE0);
+pub(crate) const BROADCAST: Address = Address(0x00);
 
 /// `Addressing` permette di gestire indirizzamento di default e personalizzato
 /// per la radio ed il controller. I valori di default sono:

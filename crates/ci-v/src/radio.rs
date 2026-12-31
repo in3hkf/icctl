@@ -1,22 +1,28 @@
 use std::{
     marker::PhantomData,
-    sync::mpsc::{Receiver, channel},
-    thread,
+    ops::ControlFlow,
+    sync::mpsc::{Receiver, TryRecvError, channel},
+    thread::{self, JoinHandle},
 };
 
 use ci_v_link::driver::Driver;
 use thiserror::Error;
 
 use crate::{
+    Bytes,
     command::{
         Command, ResponseKind, encode,
         format::{Format, Reader},
     },
     connector::Connector,
-    controller::{self, Answer, Control, Controller, ControllerError, Request, controller},
+    controller::{
+        self, Answer, Control, Controller, ControllerError, Request, Subscriber, controller,
+    },
     radio::addressing::Addressing,
     types::Address,
 };
+
+pub(crate) use addressing::BROADCAST;
 
 /// Model permette di identificare in maniera univoca un modello specifico di
 /// radio Icom. Una radio Icom ha un valore univoco, ed unico specifico del
@@ -36,23 +42,23 @@ pub trait Model {
     }
 }
 
+/// RadioResponseHandler permette di gestire la risposta ottenuta dalla radio.
+pub trait RadioResponseHandler<Data: Format>: Send + 'static {
+    fn handling(&mut self, radio_response: RadioResponse<Data>);
+}
+
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Error<D: Driver, R: Format> {
     #[error("Driver error: {0}")]
     Driver(D::Error),
-
     #[error("Command error: {0}")]
     Command(R::Error),
-
     #[error("Frame is a Transceive Event not a command response")]
     EventReceived,
-
     #[error("Command resposne in NG")]
     NGResponse,
-
     #[error("Command request received. Is echo on?")]
     IsEcho,
-
     #[error("Unknown frame received")]
     Unknown,
 }
@@ -139,6 +145,24 @@ impl<M: Model> ControlledRadio<M> {
             dad: PhantomData,
         })
     }
+
+    pub fn subscribe<C: Command<M>>(
+        &mut self,
+    ) -> Result<Events<C::ResponseDataArea>, ControllerError> {
+        let (s, r) = channel::<Bytes>();
+        let sub = Subscriber {
+            cn: C::Cn,
+            sc: C::Sc,
+            sub: s,
+        };
+
+        self.controller.add_control(Control::Subscribe(sub))?;
+
+        Ok(Events {
+            rx: r,
+            _data: PhantomData,
+        })
+    }
 }
 
 pub struct RadioRequest<D: Format> {
@@ -160,11 +184,6 @@ impl<D: Format> RadioResponse<D> {
     pub fn handling_with<H: RadioResponseHandler<D>>(self, mut handler: H) {
         handler.handling(self);
     }
-}
-
-/// RadioResponseHandler permette di gestire la risposta ottenuta dalla radio.
-pub trait RadioResponseHandler<Data: Format>: Send + 'static {
-    fn handling(&mut self, radio_response: RadioResponse<Data>);
 }
 
 impl<D: Format> RadioRequest<D> {
@@ -216,5 +235,73 @@ impl<D: Format> RadioRequest<D> {
                 RadioResponse::Error(format!("Receiving response from controller reports: {e}"))
             }
         }
+    }
+}
+
+/// Events rappresenta gli eventi generati dalle risposte al comando
+/// sottoscritto, oppure agli eventi di `transceive`.
+pub struct Events<D> {
+    rx: Receiver<Bytes>,
+    _data: PhantomData<fn() -> D>,
+}
+
+#[derive(Debug, Error)]
+pub enum EventError<E: std::error::Error + 'static> {
+    #[error("nessun evento disponibile")]
+    Empty,
+    #[error("sottoscrizione chiusa")]
+    Closed,
+    #[error("evento non decodificabile: {0}")]
+    Decode(#[source] E),
+}
+
+/// Motivo per cui il thread di gestione è terminato.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit<T> {
+    /// Il controller ha chiuso il canale.
+    Closed,
+    /// L'handler ha chiesto di fermarsi.
+    Stopped(T),
+}
+
+impl<D: Format> Events<D> {
+    fn decode(bytes: Bytes) -> Result<D, D::Error> {
+        D::decode(&mut Reader::new(&bytes)) // Reader::new: adatta al tuo
+    }
+
+    pub fn try_recv(&self) -> Result<D, EventError<D::Error>>
+    where
+        D::Error: 'static,
+    {
+        let bytes = self.rx.try_recv().map_err(|e| match e {
+            TryRecvError::Empty => EventError::Empty,
+            TryRecvError::Disconnected => EventError::Closed,
+        })?;
+
+        Self::decode(bytes).map_err(EventError::Decode)
+    }
+
+    pub fn spawn<T, F>(self, mut handler: F) -> JoinHandle<Exit<T>>
+    where
+        D: 'static,
+        T: Send + 'static,
+        F: FnMut(Result<D, D::Error>) -> ControlFlow<T> + Send + 'static,
+    {
+        thread::spawn(move || {
+            for event in self {
+                if let ControlFlow::Break(value) = handler(event) {
+                    return Exit::Stopped(value);
+                }
+            }
+            Exit::Closed
+        })
+    }
+}
+
+impl<D: Format> Iterator for Events<D> {
+    type Item = Result<D, D::Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.rx.recv().ok().map(Self::decode)
     }
 }

@@ -19,6 +19,13 @@ pub fn read_band_edge_frequency() -> ReadBandEdgeFrequency {
 }
 
 #[derive(Debug, Command)]
+#[cn(0x00)]
+#[response(Data)]
+#[data_area(OperatingFrequency)]
+#[models(Ic705)]
+pub struct TransceiveFrequency;
+
+#[derive(Debug, Command)]
 #[cn(0x03)]
 #[response(Data)]
 #[data_area(OperatingFrequency)]
