@@ -230,3 +230,71 @@ impl Format for SplitAndSelectMemory {
         Bytes::from_iter(vec![v])
     }
 }
+
+/// Memory name - 16 bytes.
+/// All characters are usable (p. 19).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MemoryName(String);
+
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
+pub enum MemoryNameError {
+    #[error("nome troppo lungo: {0} byte (max {max})", max = MemoryName::LEN)]
+    TooLong(usize),
+    #[error("carattere non ammesso: byte {0:#04x}")]
+    InvalidByte(u8),
+}
+
+impl MemoryName {
+    pub const LEN: usize = 16;
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn is_allowed(b: u8) -> bool {
+        b == b' ' || b.is_ascii_graphic() // graphic: 0x21..=0x7E
+    }
+}
+
+impl TryFrom<&str> for MemoryName {
+    type Error = MemoryNameError;
+
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        // Gli spazi finali sono padding: li tolgo per avere un round-trip coerente.
+        let s = s.trim_end_matches(' ');
+
+        if let Some(b) = s.bytes().find(|&b| !Self::is_allowed(b)) {
+            return Err(MemoryNameError::InvalidByte(b));
+        }
+
+        if s.len() > Self::LEN {
+            return Err(MemoryNameError::TooLong(s.len()));
+        }
+        Ok(Self(s.to_owned()))
+    }
+}
+
+#[derive(Error, Clone, Debug, PartialEq, Eq)]
+pub enum MemoryNameDecodeError {
+    #[error("Memory name decoding error: {0}")]
+    Reader(#[from] ReadError),
+    #[error(transparent)]
+    MemoryName(#[from] MemoryNameError),
+}
+
+impl Format for MemoryName {
+    type Error = MemoryNameDecodeError;
+
+    fn decode(r: &mut ci_v::command::format::Reader<'_>) -> Result<Self, Self::Error> {
+        Ok(MemoryName::try_from(r.text(Self::LEN)?)?)
+    }
+
+    fn encode(&self) -> ci_v::Bytes {
+        ci_v::Bytes::from_iter(
+            self.0
+                .bytes()
+                .chain(std::iter::repeat(b' '))
+                .take(Self::LEN),
+        )
+    }
+}

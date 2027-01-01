@@ -1,14 +1,19 @@
 use ci_v::{
     Bytes, Command,
-    command::format::{self, Format, ReadError, Reader},
+    command::{
+        NoDataArea,
+        format::{self, Format, ReadError, Reader},
+    },
 };
 use thiserror::Error;
 use tools::bcd::compose;
 
 use crate::{
     Ic705,
-    commands::formats::ChannelType,
-    commands::{OperatingFrequency, OperatingMode, OperatingModeDecodeError},
+    commands::{
+        OperatingFrequency, OperatingMode, OperatingModeDecodeError,
+        formats::{ChannelType, MemoryName, MemoryNameDecodeError},
+    },
 };
 
 pub use super::formats::{
@@ -249,7 +254,7 @@ pub struct MemoryContent {
     pub split_select: SplitAndSelectMemory,
     pub rx: Slot,
     pub tx: Slot,
-    pub name: String,
+    pub name: MemoryName,
 }
 
 #[derive(Debug, Error)]
@@ -262,6 +267,8 @@ pub enum MemoryContentError {
     SplitSelect(#[from] SplitAndMemoryError),
     #[error("Memory Content reports: {0}")]
     Slot(#[from] SlotError),
+    #[error("Memory Name reports: {0}")]
+    Name(#[from] MemoryNameDecodeError),
 }
 
 impl Format for MemoryContent {
@@ -272,7 +279,7 @@ impl Format for MemoryContent {
         let split_select = r.read::<SplitAndSelectMemory>()?;
         let rx = r.read::<Slot>()?;
         let tx = r.read::<Slot>()?;
-        let name = String::from(r.text(16)?);
+        let name = r.read::<MemoryName>()?;
         Ok(MemoryContent {
             group_channel,
             split_select,
@@ -287,7 +294,15 @@ impl Format for MemoryContent {
         v.extend_from_slice(&self.group_channel.encode());
         v.extend_from_slice(&self.rx.encode());
         v.extend_from_slice(&self.tx.encode());
-        v.extend_from_slice(self.name.as_bytes());
+        v.extend_from_slice(&self.name.encode());
         Bytes::from_iter(v)
     }
 }
+
+#[derive(Debug, Command)]
+#[cn(0x1A)]
+#[sc([0x00])]
+#[response(Ok)]
+#[data_area(NoDataArea)]
+#[models(Ic705)]
+pub struct SetContent(#[data] pub MemoryContent);
