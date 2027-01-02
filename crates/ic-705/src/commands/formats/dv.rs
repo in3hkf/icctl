@@ -3,7 +3,7 @@ use thiserror::Error;
 
 /// DV Digital code squelch setting (p. 23).
 /// CSQL is a value in the range: 0 - 99.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Csql(u8);
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +61,7 @@ impl Format for Csql {
 /// | (Space)   |     20     |
 /// |    /      |     2F     |
 ///
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DvTxCallSigns {
     ur: String,
     r1: String,

@@ -29,6 +29,10 @@ pub fn read_memory() -> ReadContentBuilder<Empty> {
     ReadContentBuilder(Empty)
 }
 
+pub fn set_memory() -> SetContentBuilder {
+    SetContentBuilder::new()
+}
+
 #[derive(Debug)]
 pub struct ReadContentBuilder<Mode>(Mode);
 
@@ -48,10 +52,77 @@ impl ReadContentBuilder<Empty> {
     }
 }
 
+pub struct SetContentBuilder;
+
+impl SetContentBuilder {
+    pub fn new() -> SetContentBuilder {
+        SetContentBuilder
+    }
+
+    pub fn memory_content(self, content: MemoryContent) -> SetContent {
+        SetContent(content)
+    }
+}
+
 #[derive(Debug)]
 pub struct WithGroupAndChannel {
     group: ChannelGroup,
     channel: Channel,
+}
+
+#[derive(Debug)]
+pub struct WithGroupAndChannelBuilder<Mode>(Mode);
+
+impl WithGroupAndChannelBuilder<Empty> {
+    pub fn new() -> WithGroupAndChannelBuilder<Empty> {
+        WithGroupAndChannelBuilder(Empty)
+    }
+}
+
+impl<Empty> WithGroupAndChannelBuilder<Empty> {
+    pub fn group(
+        self,
+        group: u8,
+    ) -> Result<WithGroupAndChannelBuilder<WithGroup>, ChannelGroupError> {
+        let cg = ChannelGroup::group(group)?;
+        Ok(WithGroupAndChannelBuilder(WithGroup(cg)))
+    }
+
+    pub fn call_group(self) -> WithGroupAndChannelBuilder<WithGroup> {
+        let ccg = ChannelGroup::call();
+        WithGroupAndChannelBuilder(WithGroup(ccg))
+    }
+}
+
+impl WithGroupAndChannelBuilder<WithGroup> {
+    pub fn channel(self, channel: u8) -> Result<WithGroupAndChannel, WithGroupAndChannelError> {
+        let ch = Channel::channel(channel)?;
+        let WithGroup(group) = self.0;
+        match (group.is_call_group(), ch.is_call_channel()) {
+            (true, true) | (false, false) => Ok(WithGroupAndChannel { group, channel: ch }),
+            (true, false) => {
+                let ChannelType::NoCall(ch) = ch.0 else {
+                    unreachable!("function is_call_channel return false, but Channel Type is Call");
+                };
+                Err(WithGroupAndChannelError::Channel(format!(
+                    "Call Channel number value: {ch} not valid in Call Group: {}",
+                    group.0
+                )))
+            }
+            (false, true) => {
+                let ChannelType::Call(ch) = ch.0 else {
+                    unreachable!(
+                        "function is_call_channel return true, but Channel Type is NoCall"
+                    );
+                };
+
+                Err(WithGroupAndChannelError::Channel(format!(
+                    "Call Channel number value: {ch} not valid for not Call group: {}",
+                    group.0
+                )))
+            }
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -150,15 +221,7 @@ impl ReadContentBuilder<WithGroup> {
     }
 }
 
-#[derive(Debug, Command)]
-#[cn(0x1A)]
-#[sc([0x00])]
-#[response(Data)]
-#[data_area(MemoryContent)]
-#[models(Ic705)]
-pub struct ReadContent(#[data] pub WithGroupAndChannel);
-
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Slot {
     freq: OperatingFrequency,
     op_mode: OperatingMode,
@@ -292,12 +355,90 @@ impl Format for MemoryContent {
     fn encode(&self) -> Bytes {
         let mut v: Vec<u8> = Vec::new();
         v.extend_from_slice(&self.group_channel.encode());
+        v.extend_from_slice(&self.split_select.encode());
         v.extend_from_slice(&self.rx.encode());
         v.extend_from_slice(&self.tx.encode());
         v.extend_from_slice(&self.name.encode());
         Bytes::from_iter(v)
     }
 }
+
+macro_rules! step_builder {
+    // Ultimo passo: costruisce il target
+    (@step $target:ident; [$($done:ident: $done_ty:ty),*];
+     $state:ident => $field:ident: $ty:ty) => {
+        #[must_use]
+        pub struct $state { $($done: $done_ty),* }
+
+        impl $state {
+            pub fn $field(self, $field: $ty) -> $target {
+                $target { $($done: self.$done,)* $field }
+            }
+        }
+    };
+
+    // Passo intermedio: genera lo stato e prosegue
+    (@step $target:ident; [$($done:ident: $done_ty:ty),*];
+     $state:ident => $field:ident: $ty:ty, $next:ident => $($rest:tt)+) => {
+        #[must_use]
+        pub struct $state { $($done: $done_ty),* }
+
+        impl $state {
+            pub fn $field(self, $field: $ty) -> $next {
+                $next { $($done: self.$done,)* $field }
+            }
+        }
+
+        step_builder!(@step $target; [$($done: $done_ty,)* $field: $ty]; $next => $($rest)+);
+    };
+
+    // Punto di ingresso
+    ($target:ident; $first:ident => $($rest:tt)+) => {
+        impl $target {
+            pub fn builder() -> $first {
+                $first {}
+            }
+        }
+
+        step_builder!(@step $target; []; $first => $($rest)+);
+    };
+}
+
+// Slot builder generation.
+step_builder! {
+    Slot;
+    NeedsFreq           => freq: OperatingFrequency,
+    NeedsOpMode         => op_mode: OperatingMode,
+    NeedsDataMode       => data_mode: DataMode,
+    NeedsDuplexTone     => duplex_tone: DuplexAndTone,
+    NeedsDigitalSquelch => digital_squelch: DigitalSquelch,
+    NeedsRepeaterTone1  => repeater_tone_freq1: RepeaterToneFrequency,
+    NeedsRepeaterTone2  => repeater_tone_freq2: RepeaterToneFrequency,
+    NeedsDtcsCode       => dtcs_code: DtcsSetting,
+    NeedsCsql           => csql: Csql,
+    NeedsDuplexOffset   => duplex_offset: DuplexOffsetFrequency,
+    NeedsCallSigns      => dv_tx_call_signs: DvTxCallSigns
+}
+
+// MemoryContent builder generation.
+step_builder! {
+    MemoryContent;
+    NeedsGroupChannel => group_channel: WithGroupAndChannel,
+    NeedsSplitSelect  => split_select: SplitAndSelectMemory,
+    NeedsRx           => rx: Slot,
+    NeedsTx           => tx: Slot,
+    NeedsName         => name: MemoryName
+}
+
+// Commands
+
+#[derive(Debug, Command)]
+#[cn(0x1A)]
+#[sc([0x00])]
+#[response(Data)]
+#[data_area(MemoryContent)]
+#[models(Ic705)]
+pub struct ReadContent(#[data] pub WithGroupAndChannel);
 
 #[derive(Debug, Command)]
 #[cn(0x1A)]

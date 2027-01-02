@@ -7,7 +7,7 @@ use tools::bcd::{Bcd, BcdSliceExt};
 
 /// Operating mode
 /// p. 17
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum Mode {
     Lsb,
     Usb,
@@ -40,7 +40,7 @@ impl Mode {
 
 /// Filter setting
 /// p. 17
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub enum FilterSetting {
     #[default]
     Fil1,
@@ -60,7 +60,7 @@ impl FilterSetting {
 
 /// Operating mode as command formats is the combination of Mode and Filter
 /// setting, as described in p. 18.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct OperatingMode(Mode, FilterSetting);
 
 impl OperatingMode {
@@ -122,7 +122,7 @@ impl Format for OperatingMode {
 /// Data mode. P. 18.
 /// 00 -> Data mode OFF
 /// 01 -> Data mode ON
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub enum DataMode {
     #[default]
     Off,
@@ -178,7 +178,7 @@ impl Format for DataMode {
 /// | `1` | Call sign squelch ON (DSQL)    |
 /// | `2` | Code squelch ON (CSQL)         |
 ///
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub enum DigitalSquelch {
     #[default]
     Off,

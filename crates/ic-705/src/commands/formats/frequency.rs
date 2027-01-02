@@ -1,5 +1,3 @@
-use std::convert::identity;
-
 use ci_v::{
     Bytes,
     command::format::{Format, ReadError, Reader},
@@ -7,8 +5,10 @@ use ci_v::{
 use thiserror::Error;
 use tools::bcd::{self, Bcd, BcdSliceExt};
 
+use crate::commands::Tone::Dtcs;
+
 /// Operating frequency (p. 17).
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct OperatingFrequency(u64);
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -340,7 +340,7 @@ impl Format for FrequencyBandEdge {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub enum Duplex {
     #[default]
     Off,
@@ -348,7 +348,7 @@ pub enum Duplex {
     DiplexPlus,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub enum Tone {
     #[default]
     Off,
@@ -374,7 +374,7 @@ pub enum Tone {
 /// | `2` | TSQL |
 /// | `3` | DTCS |
 ///
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct DuplexAndTone(Duplex, Tone);
 
 impl DuplexAndTone {
@@ -441,7 +441,7 @@ impl Format for DuplexAndTone {
 }
 
 /// Repeater tone/tone squelch frequency settings (p. 22).
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct RepeaterToneFrequency(f32);
 
 impl RepeaterToneFrequency {
@@ -459,6 +459,10 @@ impl RepeaterToneFrequency {
         let bcd = |n: u16| (((n / 10) << 4) | (n % 10)) as u8;
 
         vec![0x00, bcd(dhz / 100), bcd(dhz % 100)]
+    }
+
+    pub fn builder() -> RepeaterToneFrequencyBuilder {
+        RepeaterToneFrequencyBuilder::default()
     }
 }
 
@@ -493,8 +497,8 @@ impl RepeaterToneFrequencyBuilder {
     }
 
     pub fn build(self) -> Result<RepeaterToneFrequency, RepeaterToneBuildError> {
-        let dhz = self.dhz.unwrap_or(0);
-        let hz = self.hz.unwrap_or(0);
+        let dhz = self.dhz.unwrap_or(5);
+        let hz = self.hz.unwrap_or(88);
 
         if dhz > 9 {
             return Err(RepeaterToneBuildError::dHz(dhz));
@@ -549,6 +553,54 @@ pub enum DtcsError {
 /// Codice DTCS: tre cifre ottali.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DtcsCode(u8, u8);
+
+impl DtcsCode {
+    /// Selectable DTCS codes (p. 2-15 di IC-705_ENG_Advanced_5.pdf)
+    pub const STANDARD: [u16; 104] = [
+        0o023, 0o025, 0o026, 0o031, 0o032, 0o036, 0o043, 0o047, 0o051, 0o053, 0o054, 0o065, 0o071,
+        0o072, 0o073, 0o074, 0o114, 0o115, 0o116, 0o122, 0o125, 0o131, 0o132, 0o134, 0o143, 0o145,
+        0o152, 0o155, 0o156, 0o162, 0o165, 0o172, 0o174, 0o205, 0o212, 0o223, 0o225, 0o226, 0o243,
+        0o244, 0o245, 0o246, 0o251, 0o252, 0o255, 0o261, 0o263, 0o265, 0o266, 0o271, 0o274, 0o306,
+        0o311, 0o315, 0o325, 0o331, 0o332, 0o343, 0o346, 0o351, 0o356, 0o364, 0o365, 0o371, 0o411,
+        0o412, 0o413, 0o423, 0o431, 0o432, 0o445, 0o446, 0o452, 0o454, 0o455, 0o462, 0o464, 0o465,
+        0o466, 0o503, 0o506, 0o516, 0o523, 0o526, 0o532, 0o546, 0o565, 0o606, 0o612, 0o624, 0o627,
+        0o631, 0o632, 0o654, 0o662, 0o664, 0o703, 0o712, 0o723, 0o731, 0o732, 0o734, 0o743, 0o754,
+    ];
+
+    const fn is_standard(code: u16) -> bool {
+        let mut i = 0;
+        while i < Self::STANDARD.len() {
+            if Self::STANDARD[i] == code {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Il codice va scritto in ottale: `DtcsCode::new(0o754)`.
+    pub const fn new(code: u16) -> Result<Self, DtcsError> {
+        if !Self::is_standard(code) {
+            return Err(DtcsError::Code(code));
+        }
+        let d1 = (code >> 6) as u8;
+        let d2 = ((code >> 3) & 7) as u8;
+        let d3 = (code & 7) as u8;
+        Ok(Self(d1, (d2 << 4) | d3))
+    }
+}
+
+impl std::str::FromStr for DtcsCode {
+    type Err = DtcsError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.len() != 3 || !s.bytes().all(|b| matches!(b, b'0'..=b'7')) {
+            return Err(DtcsError::Data);
+        }
+        let code = u16::from_str_radix(s, 8).map_err(|_| DtcsError::Data)?;
+        Self::new(code)
+    }
+}
 
 /// DTCS code and polarity setting (p. 22).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -629,7 +681,7 @@ impl Format for DtcsSetting {
 }
 
 /// Duplex Offset frequency setting (p. 17).
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 pub struct DuplexOffsetFrequency(u32);
 
 #[derive(Error, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -639,8 +691,8 @@ pub struct DuplexOffsetFrequency(u32);
 pub struct DuplexOffsetFrequencyError(u32);
 
 impl DuplexOffsetFrequency {
-    pub fn new() -> FrequencyBuilder {
-        FrequencyBuilder::default()
+    pub fn new() -> DuplexOffsetFrequencyBuilder {
+        DuplexOffsetFrequencyBuilder::default()
     }
 
     pub fn with_value(f: u32) -> Result<DuplexOffsetFrequency, DuplexOffsetFrequencyError> {
